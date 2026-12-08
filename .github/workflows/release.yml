@@ -40,7 +40,11 @@ jobs:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
         run: |
-          echo "$KS_B64" | base64 -d > filejet.jks
+          if [ -n "$KS_B64" ]; then echo "$KS_B64" | base64 -d > filejet.jks; else
+            KS_PASS=filejet-ci-key
+            keytool -genkeypair -keystore filejet.jks -alias filejet -keyalg RSA -keysize 2048 -validity 10000 -storepass "$KS_PASS" -keypass "$KS_PASS" -dname "CN=FILEJET, O=NEXORA LLC, C=PK"
+          fi
+          export KS_PASS
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
           BT=$ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)
