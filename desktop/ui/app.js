@@ -98,6 +98,7 @@ function confetti() {
     for (const p of ps) { p.x += p.vx; p.y += p.vy; p.vy += 0.45; p.vx *= 0.99; p.a += p.va; p.l -= 0.012; x.save(); x.globalAlpha = Math.max(0, p.l); x.translate(p.x, p.y); x.rotate(p.a); x.fillStyle = p.c; x.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2); x.restore(); }
     if (f < 110) requestAnimationFrame(tick); else x.clearRect(0, 0, cv.width, cv.height);
   })();
+  setTimeout(() => x.clearRect(0, 0, cv.width, cv.height), 3500); // never leave a frozen burst on screen
 }
 function openUrl(u) { if (isDesktop) beam.invoke('open:url', u); else window.open(u, '_blank'); }
 document.addEventListener('click', e => { const a = e.target.closest('[data-url]'); if (a) { e.preventDefault(); openUrl(a.dataset.url); } });
