@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FILEJET User Guide — How To Send Files Between Phone And PC</title>
+<meta name="description" content="Step-by-step guide to FILEJET: pairing with QR, Radar, sending by IP address, Global Send codes, clipboard and settings.">
+<meta name="theme-color" content="#1F6FFF">
+<link rel="icon" href="assets/icon-256.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body data-page="guide">
+<section class="page-hero sky-grid"><div class="wrap"><h1>User Guide</h1><p>Everything FILEJET can do, explained in plain steps.</p></div></section>
+<section><div class="wrap guide">
+  <nav class="toc"><a href="#start">Getting Started</a><a href="#pair">Pairing A Phone</a><a href="#send">Sending Files</a><a href="#pc">PC To PC</a><a href="#global">Global Send</a><a href="#clip">Clipboard &amp; Chat</a><a href="#settings">Settings</a><a href="#trouble">Troubleshooting</a></nav>
+  <article class="doc">
+    <h2 id="start">Getting Started</h2>
+    <ol><li>Install FILEJET on your Windows PC and open it. The <b>Send</b> page shows your pairing QR code, your PC's address and a 6-digit PIN.</li><li>Install the FILEJET app on your Android phone.</li><li>Make sure both are on the same Wi-Fi for local transfers.</li></ol>
+    <div class="tip">When Windows asks whether FILEJET may use the network, click <b>Allow</b>. Without it, phones can't reach your PC.</div>
+    <h2 id="pair">Pairing A Phone</h2>
+    <h3>Scan The QR Code</h3><p>Tap <b>Scan QR Code</b> in the app and point it at your PC screen. The phone links instantly — your PC name appears at the top.</p>
+    <h3>Use Radar</h3><p>Tap <b>Radar</b>. FILEJET sweeps your Wi-Fi and lists the PCs it finds. Tap one, then click <b>Allow</b> on the PC.</p>
+    <h3>Enter The IP</h3><p>Tap <b>Enter IP</b> and type the address and PIN shown on your PC, for example <code>192.168.1.5</code>, port <code>47800</code>.</p>
+    <h3>No App Installed?</h3><p>Scan the QR with any phone's normal camera. FILEJET opens in the browser and works the same way.</p>
+    <h2 id="send">Sending Files</h2>
+    <p><b>Phone to PC:</b> tap <b>Files</b> or <b>Photos &amp; Videos</b> and pick what you want. Files land in <code>Downloads\FILEJET</code> on the PC.</p>
+    <p><b>PC to phone:</b> drag files or folders onto the drop zone (or click <b>Choose Files</b>), pick your phone under <b>Send To</b>, and they download on the phone automatically into <code>Documents/FILEJET</code>.</p>
+    <p>The <b>Transfers</b> page shows live speed, progress and time left. You can cancel any transfer.</p>
+    <h2 id="pc">PC To PC</h2>
+    <p>Other FILEJET PCs on your Wi-Fi appear under <b>Devices → Nearby PCs</b>. Click <b>Link</b> and approve it on the other PC.</p>
+    <p>For a PC in another city, use <b>Devices → Connect By IP</b> with its public IP and PIN. That PC's router must forward port <code>47800</code> to it — or both PCs can join a free VPN such as Tailscale and use its VPN address.</p>
+    <h2 id="global">Global Send</h2>
+    <ol><li>The receiver opens <b>Global Send</b> and shares the six-letter code.</li><li>The sender types the code and clicks <b>Connect</b>.</li><li>Drop files on the send box. They travel directly between the two devices.</li></ol>
+    <div class="tip">Global Send works behind any home router. Both devices need an internet connection. A free signalling server only introduces the devices — your files never touch it.</div>
+    <h2 id="clip">Clipboard &amp; Chat</h2>
+    <p>Send links, passwords or notes from <b>Clipboard &amp; Chat</b>. Tap any message to copy it. The paste button grabs whatever is on your clipboard.</p>
+    <h2 id="settings">Settings</h2>
+    <ul><li><b>Device Name</b> — how this device appears to others.</li><li><b>Save Received Files To</b> — choose any folder.</li><li><b>New PIN</b> — changes the PIN; devices linked by IP need the new one.</li><li><b>Trusted Devices</b> — devices that connect without asking. Remove any time.</li><li><b>Start With Windows</b> and <b>Keep Running In Tray</b> — so your PC is always ready to receive.</li></ul>
+    <h2 id="trouble">Troubleshooting</h2>
+    <h3>The Phone Can't Find My PC</h3><p>Check both are on the same Wi-Fi (not a guest network), and that FILEJET is allowed in Windows Firewall. Some public Wi-Fi networks block device-to-device traffic — use Global Send there.</p>
+    <h3>"Wrong PIN"</h3><p>The PIN changed on the PC. Scan the QR again or type the new PIN.</p>
+    <h3>Need Help?</h3><p>Email <a href="mailto:support@nexorallc.co" style="color:var(--jet);font-weight:800">support@nexorallc.co</a>.</p>
+  </article>
+</div></section>
+<script type="module" src="assets/site.js"></script>
+</body></html>

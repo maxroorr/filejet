@@ -1,0 +1,1 @@
+{"name":"filejet-android","version":"1.0.0","private":true,"scripts":{"sync":"rm -rf www && cp -r ../desktop/ui www && npx cap sync android"},"dependencies":{"@capacitor/android":"^6.2.4","@capacitor/app":"^6.0.3","@capacitor/cli":"^6.2.4","@capacitor/core":"^6.2.4","@capacitor/filesystem":"^6.0.4"}}

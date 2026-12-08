@@ -1,0 +1,915 @@
+// FILEJET — app logic (desktop + phone/browser client share this file)
+import { createHero } from './logo3d.js';
+import { sfx } from './sfx.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const LS = { get(k, d) { try { const v = localStorage.getItem('filejet.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('filejet.' + k, JSON.stringify(v)); } catch {} } };
+const rid = (n = 10) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
+
+// ---------------- icons (hand-drawn line set) ----------------
+const P = {
+  beam: '<circle cx="12" cy="12" r="6.5"/><path d="M5 19 19 5M14 5h5v5"/>',
+  devices: '<rect x="2" y="4" width="13" height="10" rx="2"/><path d="M5 18h7"/><rect x="16" y="8" width="6" height="12" rx="1.6"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3z"/>',
+  bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 11h7M8.5 14.5h4"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  qr: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 17h4v4h-4"/>',
+  swap: '<path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/>',
+  upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
+  download: '<path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
+  file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  scan: '<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M4 12h16"/>',
+  chev: '<path d="m9 6 6 6-6 6"/>',
+  radar: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6-6"/><circle cx="12" cy="12" r="1"/>',
+  ip: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9v6M12 15V9h2.2a1.8 1.8 0 0 1 0 3.6H12"/>',
+  laptop: '<rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 19h20"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  browser: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>',
+  send: '<path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/>',
+  clip: '<rect x="7" y="3" width="10" height="4" rx="1.5"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>',
+  hand: '<path d="M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.4l-3.6-3.6a2 2 0 0 1 2.8-2.8L7 15"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  windows: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>'
+};
+const icon = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24">${P[n] || P.file}</svg>`;
+function paintIcons(root = document) { for (const el of $$('i[data-i]', root)) { const t = document.createElement('template'); t.innerHTML = icon(el.dataset.i); const s = t.content.firstChild; if (el.className) s.classList.add(...el.className.split(' ').filter(Boolean)); el.replaceWith(s); } }
+
+// ---------------- format helpers ----------------
+function fmtB(n) { n = +n || 0; const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return (i ? n.toFixed(n < 10 ? 2 : n < 100 ? 1 : 0) : n) + ' ' + u[i]; }
+const fmtS = b => fmtB(b) + '/s';
+function fmtT(s) { if (!isFinite(s) || s < 0) return '—'; s = Math.round(s); if (s < 60) return s + 's'; const m = Math.floor(s / 60); if (m < 60) return m + 'm ' + (s % 60) + 's'; return Math.floor(m / 60) + 'h ' + (m % 60) + 'm'; }
+function fmtAgo(t) { const d = (Date.now() - t) / 1000; if (d < 60) return 'Just Now'; if (d < 3600) return Math.floor(d / 60) + ' Min Ago'; if (d < 86400) return Math.floor(d / 3600) + ' Hr Ago'; return new Date(t).toLocaleDateString(); }
+function ftype(name) {
+  const e = (String(name).split('.').pop() || '').toLowerCase();
+  const g = /^(jpe?g|png|gif|webp|heic|bmp|svg|raw|tiff?)$/.test(e) ? 'img' : /^(mp4|mkv|mov|avi|webm|3gp|flv|wmv)$/.test(e) ? 'vid' : /^(mp3|wav|aac|flac|m4a|ogg|opus)$/.test(e) ? 'aud'
+    : /^(pdf|docx?|xlsx?|pptx?|txt|csv|rtf|odt|md)$/.test(e) ? 'doc' : /^(zip|rar|7z|tar|gz|iso)$/.test(e) ? 'zip' : /^(apk|exe|msi|dmg|appimage|bat)$/.test(e) ? 'app' : 'oth';
+  return { g, label: (e && e.length <= 4 ? e : 'FILE').toUpperCase() };
+}
+const ftBadge = name => { const f = ftype(name); return `<div class="ftype"><span>${esc(f.label)}</span></div>`; };
+const linkify = t => esc(t).replace(/(https?:\/\/[^\s<]+)/g, '<a data-url="$1">$1</a>');
+
+// ---------------- role ----------------
+const isDesktop = !!(window.beam && window.beam.desktop);
+const Cap = window.Capacitor;
+const isNative = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
+const FS = isNative ? Cap.Plugins.Filesystem : null;
+document.body.classList.add(isDesktop ? 'role-desktop' : 'role-client');
+
+// ---------------- UI primitives ----------------
+function toast(title, text = '', kind = 'info', ic) {
+  const el = document.createElement('div');
+  el.className = 'toast ' + kind;
+  el.innerHTML = `<div class="ti">${icon(ic || (kind === 'ok' ? 'check' : kind === 'err' ? 'alert' : 'send'))}</div><div><b>${esc(title)}</b><span>${esc(text)}</span></div>`;
+  $('#toasts').prepend(el);
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, 4000);
+  while ($('#toasts').children.length > 4) $('#toasts').lastChild.remove();
+}
+function modal(html, { onMount, dismiss = true } = {}) {
+  const m = $('#modal'), b = $('#modalBody');
+  b.innerHTML = html; paintIcons(b); m.hidden = false;
+  const close = () => { m.hidden = true; b.innerHTML = ''; m.onclick = null; };
+  m.onclick = e => { if (dismiss && e.target === m) close(); };
+  $$('[data-close]', b).forEach(x => x.onclick = close);
+  onMount && onMount(b, close);
+  return close;
+}
+function confetti() {
+  const cv = $('#confetti'), x = cv.getContext('2d'); cv.width = innerWidth; cv.height = innerHeight;
+  const cols = ['#1F6FFF', '#4FB8FF', '#A8C8FF', '#0B1530'];
+  const ps = Array.from({ length: 110 }, () => ({ x: innerWidth / 2, y: innerHeight * 0.45, vx: (Math.random() - 0.5) * 16, vy: -Math.random() * 14 - 4, r: Math.random() * 6 + 3, c: cols[Math.random() * 4 | 0], a: Math.random() * 6, va: (Math.random() - .5) * .4, l: 1 }));
+  let f = 0;
+  (function tick() {
+    x.clearRect(0, 0, cv.width, cv.height); f++;
+    for (const p of ps) { p.x += p.vx; p.y += p.vy; p.vy += 0.45; p.vx *= 0.99; p.a += p.va; p.l -= 0.012; x.save(); x.globalAlpha = Math.max(0, p.l); x.translate(p.x, p.y); x.rotate(p.a); x.fillStyle = p.c; x.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2); x.restore(); }
+    if (f < 110) requestAnimationFrame(tick); else x.clearRect(0, 0, cv.width, cv.height);
+  })();
+}
+function openUrl(u) { if (isDesktop) beam.invoke('open:url', u); else window.open(u, '_blank'); }
+document.addEventListener('click', e => { const a = e.target.closest('[data-url]'); if (a) { e.preventDefault(); openUrl(a.dataset.url); } });
+
+// ---------------- navigation ----------------
+let view = 'home';
+function go(v) {
+  if (!$('#v-' + v)) return;
+  view = v;
+  $$('.view').forEach(s => s.classList.toggle('on', s.id === 'v-' + v));
+  $$('[data-go]').forEach(a => a.classList.toggle('on', a.dataset.go === v && (a.classList.contains('nav') || a.classList.contains('tab'))));
+  if (v === 'chat') { unreadChat = 0; badges(); setTimeout(() => { const l = $('#chatList'); l.scrollTop = l.scrollHeight; }, 50); }
+  if (v === 'global') G.ensure();
+  sfx.tap();
+}
+document.addEventListener('click', e => { const a = e.target.closest('[data-go]'); if (a) { e.preventDefault(); go(a.dataset.go); } });
+
+// ---------------- transfers store ----------------
+const T = new Map();
+let unreadChat = 0, filter = 'all', speedHist = Array(60).fill(0), topSpeed = LS.get('top', 0), todayBytes = 0, filesCount = LS.get('files', 0);
+function upsertT(t) {
+  const prev = T.get(t.id);
+  const now = performance.now();
+  const cur = Object.assign(prev || { speed: 0, _d: 0, _t: now, created: Date.now() }, t);
+  if (prev) {
+    const dt = (now - cur._t) / 1000;
+    if (dt > 0.25) { const inst = Math.max(0, (cur.done - cur._d) / dt); cur.speed = cur.speed ? cur.speed * 0.6 + inst * 0.4 : inst; cur._d = cur.done; cur._t = now; }
+  } else { cur._d = cur.done || 0; }
+  if (cur.state !== 'active') cur.speed = 0;
+  T.set(cur.id, cur);
+  if (!prev || prev._state !== cur.state) {
+    if (cur.state === 'done' && (!prev || prev._state !== 'done')) {
+      filesCount++; LS.set('files', filesCount); todayBytes += cur.size || 0;
+      sfx.chime(); hero && hero.pulse();
+      if (![...T.values()].some(x => x.state === 'active')) { if (cur.size > 0) confetti(); }
+    }
+    if (cur.state === 'active' && !prev) sfx.whoosh();
+    if (cur.state === 'failed') { sfx.error(); toast('Transfer Failed', `${cur.name}${cur.error ? ' — ' + cur.error : ''}`, 'err'); }
+    cur._state = cur.state;
+  }
+  scheduleRender();
+  return cur;
+}
+let rq = 0;
+function scheduleRender() { if (!rq) rq = requestAnimationFrame(() => { rq = 0; renderT(); }); }
+function tRow(t) {
+  const pct = t.size ? Math.min(100, (t.done / t.size) * 100) : (t.state === 'done' ? 100 : 0);
+  const eta = t.speed > 0 ? (t.size - t.done) / t.speed : Infinity;
+  const st = t.state === 'active' ? `<span>${fmtS(t.speed)}</span><span>${fmtT(eta)} Left</span>` : `<span class="state ${t.state}">${({ done: 'Completed', failed: 'Failed', cancelled: 'Cancelled', paused: 'Interrupted', queued: 'Queued', waiting: 'Waiting' })[t.state] || t.state}</span>`;
+  const act = [];
+  if (t.state === 'active' && t.cancel !== false) act.push(`<button class="mini" data-cancel="${esc(t.id)}" title="Cancel">${icon('stop')}</button>`);
+  if (t.state === 'done' && t.path && isDesktop) act.push(`<button class="mini" data-show="${esc(t.path)}" title="Show In Folder">${icon('folder')}</button>`);
+  if (t.state === 'done' && t.nativePath) act.push(`<button class="mini" data-nopen="${esc(t.id)}" title="Saved">${icon('check')}</button>`);
+  return `<div class="tr ${t.state}" data-id="${esc(t.id)}">${ftBadge(t.name)}<div class="tr-main"><div class="tr-top"><span class="tr-name">${esc(t.name)}</span><span class="tr-dir ${t.dir}">${t.dir === 'in' ? 'From ' : 'To '}${esc(t.peer || '')}</span></div>
+    <div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div><div class="tr-sub"><span>${fmtB(t.done)} / ${fmtB(t.size)}</span><span>${pct.toFixed(0)}%</span>${st}</div></div><div class="tr-act">${act.join('')}</div></div>`;
+}
+function renderT() {
+  const all = [...T.values()].sort((a, b) => (b.state === 'active') - (a.state === 'active') || b.created - a.created);
+  const list = all.filter(t => filter === 'all' || t.dir === filter);
+  morph($('#tList'), list.slice(0, 200), 'Nothing transferring right now. Drop something to send it.');
+  if (isDesktop) morph($('#miniList'), all.slice(0, 4), 'No transfers yet — drop files above to send them.');
+  const g = all.filter(t => t.global);
+  morph($('#gList'), g.slice(0, 50), 'Nothing sent globally yet.');
+  if (!isDesktop) morph($('#cIncoming'), all.filter(t => t.dir === 'in').slice(0, 30), 'Files your PC sends will land here automatically.');
+  const active = all.filter(t => t.state === 'active');
+  const speed = active.reduce((s, t) => s + (t.speed || 0), 0);
+  $('#ssSpeed').textContent = fmtS(speed);
+  $('#ssActive').textContent = active.length;
+  $('#ssDone').textContent = all.filter(t => t.state === 'done').length;
+  if (isDesktop) { $('#hsSpeed').textContent = speed ? fmtS(speed) : '—'; $('#hsFiles').textContent = filesCount; }
+  hero && hero.setActive(active.length > 0);
+  badges();
+}
+function morph(box, items, emptyText) {
+  if (!box) return;
+  if (!items.length) { if (!box.querySelector('.empty-s')) box.innerHTML = `<div class="empty-s">${icon('bolt')}${esc(emptyText)}</div>`; return; }
+  const empty = box.querySelector('.empty-s'); if (empty) empty.remove();
+  const want = new Set(items.map(t => t.id));
+  for (const el of [...box.children]) if (!want.has(el.dataset.id)) el.remove();
+  items.forEach((t, i) => {
+    let el = [...box.children].find(c => c.dataset.id === t.id);
+    const html = tRow(t);
+    if (!el) { const tp = document.createElement('template'); tp.innerHTML = html; el = tp.content.firstChild; }
+    else if (el._h !== html) {
+      if (el.className !== `tr ${t.state}`) el.className = `tr ${t.state}`;
+      const bar = el.querySelector('.bar i'); const tp = document.createElement('template'); tp.innerHTML = html; const nu = tp.content.firstChild;
+      bar.style.width = nu.querySelector('.bar i').style.width;
+      el.querySelector('.tr-sub').innerHTML = nu.querySelector('.tr-sub').innerHTML;
+      el.querySelector('.tr-act').innerHTML = nu.querySelector('.tr-act').innerHTML;
+    }
+    el._h = html;
+    if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+  });
+}
+function badges() {
+  const act = [...T.values()].filter(t => t.state === 'active').length;
+  for (const id of ['#badgeTransfers', '#badgeTransfersC']) { const b = $(id); if (b) b.textContent = act || ''; }
+  for (const id of ['#badgeChat', '#badgeChatC']) { const b = $(id); if (b) b.textContent = unreadChat || ''; }
+}
+document.addEventListener('click', e => {
+  const c = e.target.closest('[data-cancel]'); if (c) { const t = T.get(c.dataset.cancel); if (t && t.onCancel) t.onCancel(); else if (isDesktop) beam.invoke('transfer:cancel', c.dataset.cancel); }
+  const s = e.target.closest('[data-show]'); if (s && isDesktop) beam.invoke('show:path', s.dataset.show);
+});
+$$('#tFilter button').forEach(b => b.onclick = () => { filter = b.dataset.f; $$('#tFilter button').forEach(x => x.classList.toggle('on', x === b)); renderT(); });
+
+// speed chart (1 sample/sec)
+setInterval(() => {
+  const sp = [...T.values()].filter(t => t.state === 'active').reduce((s, t) => s + (t.speed || 0), 0);
+  // decay speeds of stalled transfers
+  for (const t of T.values()) if (t.state === 'active' && performance.now() - t._t > 1500) { t.speed *= 0.5; }
+  speedHist.push(sp); speedHist.shift();
+  if (sp > topSpeed) { topSpeed = sp; LS.set('top', topSpeed); }
+  drawChart();
+  if (isDesktop) { $('#statToday').textContent = fmtB(todayBytes); $('#statTop').textContent = topSpeed ? fmtS(topSpeed) : '—'; $('#statMeter').style.width = Math.min(100, todayBytes / (1 << 30) * 100) + '%'; }
+  if ([...T.values()].some(t => t.state === 'active')) scheduleRender();
+}, 1000);
+function drawChart() {
+  const cv = $('#speedChart'); if (!cv || !cv.offsetWidth) return;
+  const dpr = devicePixelRatio || 1, w = cv.offsetWidth, h = cv.offsetHeight; cv.width = w * dpr; cv.height = h * dpr;
+  const x = cv.getContext('2d'); x.scale(dpr, dpr);
+  const mx = Math.max(...speedHist, 1);
+  const pts = speedHist.map((v, i) => [i / (speedHist.length - 1) * w, h - 4 - (v / mx) * (h - 12)]);
+  const g = x.createLinearGradient(0, 0, w, 0); g.addColorStop(0, '#1F6FFF'); g.addColorStop(1, '#4FB8FF');
+  x.beginPath(); x.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) { const [px, py] = pts[i - 1], [cx, cy] = pts[i]; x.quadraticCurveTo(px, py, (px + cx) / 2, (py + cy) / 2); }
+  x.lineTo(w, pts[pts.length - 1][1]);
+  x.strokeStyle = g; x.lineWidth = 2.5; x.stroke();
+  x.lineTo(w, h); x.lineTo(0, h); x.closePath();
+  const fg = x.createLinearGradient(0, 0, 0, h); fg.addColorStop(0, 'rgba(31,111,255,.22)'); fg.addColorStop(1, 'rgba(31,111,255,0)');
+  x.fillStyle = fg; x.fill();
+}
+
+// ---------------- chat (shared rendering) ----------------
+const chat = [];
+function addMsg(m) {
+  if (chat.some(c => c.key && c.key === m.key)) return;
+  chat.push(m); if (chat.length > 400) chat.shift();
+  const list = $('#chatList'); const empty = list.querySelector('.empty-s'); if (empty) empty.remove();
+  const el = document.createElement('div');
+  el.className = 'msg' + (m.me ? ' me' : '');
+  el.innerHTML = `${linkify(m.text)}<small>${m.me ? 'You' : esc(m.fromName || 'Device')} · ${new Date(m.time || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small>`;
+  el.onclick = e => { if (e.target.closest('a')) return; copyText(m.text); el.classList.add('copied'); setTimeout(() => el.classList.remove('copied'), 1200); };
+  list.appendChild(el); list.scrollTop = list.scrollHeight;
+  if (!m.me) { sfx.pop(); if (view !== 'chat') { unreadChat++; badges(); toast('New Message', `${m.fromName}: ${m.text.slice(0, 80)}`, 'info', 'chat'); } }
+}
+async function copyText(t) { try { if (isDesktop) await beam.invoke('clip:write', t); else await navigator.clipboard.writeText(t); } catch { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); } }
+async function readClip() { try { return isDesktop ? await beam.invoke('clip:read') : await navigator.clipboard.readText(); } catch { return ''; } }
+$('#chatPaste').onclick = async () => { const t = await readClip(); if (t) { $('#chatText').value = t; $('#chatText').focus(); } else toast('Clipboard Empty', 'Nothing to paste right now.'); };
+function textSheet(onSend) {
+  modal(`<div class="sheet-h"><b>Send Text</b><button class="mini" data-close>${icon('x')}</button></div>
+  <textarea id="tsText" placeholder="Type or paste text, a link, an OTP…"></textarea>
+  <div class="acts"><button class="btn" id="tsPaste">${icon('clip')}Paste</button><button class="btn primary" id="tsSend">${icon('send')}<span>Send Now</span></button></div>`, {
+    onMount(b, close) {
+      setTimeout(() => $('#tsText', b).focus(), 100);
+      $('#tsPaste', b).onclick = async () => { $('#tsText', b).value = await readClip(); };
+      $('#tsSend', b).onclick = () => { const t = $('#tsText', b).value.trim(); if (!t) return; onSend(t); close(); };
+    }
+  });
+}
+
+// =====================================================================
+// GLOBAL BEAM — WebRTC peer-to-peer through any router (PeerJS signalling)
+// =====================================================================
+const G = {
+  peer: null, code: LS.get('gcode', null), started: false, out: null, sinks: new Map(),
+  alpha: 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789',
+  newCode() { this.code = Array.from(crypto.getRandomValues(new Uint8Array(6)), b => this.alpha[b % 32]).join(''); LS.set('gcode', this.code); },
+  ensure() { if (!this.started) this.start(); },
+  state(el, cls, text) { const s = $(el); s.className = 'g-state ' + cls; s.innerHTML = `<span class="dot"></span>${esc(text)}`; },
+  start() {
+    if (!window.Peer) { this.state('#gRecvState', 'bad', 'Global Engine Unavailable'); return; }
+    this.started = true;
+    if (!this.code) this.newCode();
+    $('#gMyCode').textContent = this.code;
+    this.state('#gRecvState', 'wait', 'Connecting To Global Network…');
+    try { this.peer && this.peer.destroy(); } catch {}
+    const peer = this.peer = new Peer('filejet-' + this.code.toLowerCase(), { debug: 0, config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }, { urls: 'stun:global.stun.twilio.com:3478' }] } });
+    peer.on('open', () => { this.backoff = 0; this.state('#gRecvState', 'ok', 'Ready — Waiting For Sender'); });
+    peer.on('connection', conn => this.wire(conn, 'in'));
+    peer.on('disconnected', () => { this.state('#gRecvState', 'wait', 'Reconnecting…'); setTimeout(() => { try { if (!peer.destroyed) peer.reconnect(); } catch {} }, Math.max(3000, this.backoff || 0)); });
+    peer.on('error', e => {
+      if (e.type === 'unavailable-id') { this.newCode(); this.start(); return; }
+      if (e.type === 'peer-unavailable') { this.state('#gSendState', 'bad', 'Code Not Found — Is The Receiver Open?'); sfx.error(); return; }
+      this.state('#gRecvState', 'bad', 'Offline — Retrying…');
+      this.backoff = Math.min(60000, (this.backoff || 4000) * 2);
+      setTimeout(() => { if (peer === this.peer && (peer.destroyed || peer.disconnected)) this.start(); }, this.backoff);
+    });
+  },
+  connect(code) {
+    this.ensure();
+    code = code.toUpperCase();
+    if (code === this.code) { toast('That\'s Your Own Code', 'Enter the receiver\'s code instead.', 'err'); return; }
+    const go = () => {
+      this.state('#gSendState', 'wait', 'Connecting To ' + code + '…');
+      const conn = this.peer.connect('filejet-' + code.toLowerCase(), { reliable: true, serialization: 'raw', metadata: { name: myName() } });
+      this.wire(conn, 'out', code);
+      setTimeout(() => { if (!conn.open) this.state('#gSendState', 'bad', 'Could Not Reach ' + code + ' — Try Again'); }, 20000);
+    };
+    if (this.peer && this.peer.open) go(); else this.peer.once('open', go);
+  },
+  wire(conn, dir, code) {
+    let peerName = (conn.metadata && conn.metadata.name) || code || 'Peer';
+    let cur = null;
+    conn.on('open', () => {
+      const dc = conn.dataChannel; dc.binaryType = 'arraybuffer'; dc.bufferedAmountLowThreshold = 1 << 20;
+      dc.send(JSON.stringify({ t: 'hello', name: myName() }));
+      if (dir === 'out') {
+        this.out = conn; sfx.link();
+        this.state('#gSendState', 'ok', 'Linked With ' + peerName);
+        $('#gDrop').hidden = false; $('#gPeerName').textContent = 'Sending to ' + peerName;
+      } else { this.state('#gRecvState', 'ok', 'Linked With ' + peerName); sfx.link(); toast('Global Link', peerName + ' connected to you.', 'ok', 'globe'); }
+    });
+    conn.on('data', async data => {
+      if (typeof data === 'string') {
+        let m; try { m = JSON.parse(data); } catch { return; }
+        if (m.t === 'hello') { peerName = m.name || peerName; if (dir === 'out') { this.state('#gSendState', 'ok', 'Linked With ' + peerName); $('#gPeerName').textContent = 'Sending to ' + peerName; } else this.state('#gRecvState', 'ok', 'Linked With ' + peerName); }
+        else if (m.t === 'meta') { cur = await this.openSink(m, peerName); }
+        else if (m.t === 'end') { const s = cur; cur = null; if (s) { await s.finish(); try { conn.dataChannel.send(JSON.stringify({ t: 'ack', fid: m.fid })); } catch {} } }
+        else if (m.t === 'ack') { const w = this.acks && this.acks.get(m.fid); if (w) w(); }
+        else if (m.t === 'text') addMsg({ text: m.text, fromName: peerName, time: Date.now() });
+        return;
+      }
+      if (cur) cur.push(data);
+    });
+    conn.on('close', () => {
+      if (dir === 'out') { this.out = null; $('#gDrop').hidden = true; this.state('#gSendState', 'bad', 'Disconnected'); }
+      else this.state('#gRecvState', 'ok', 'Ready — Waiting For Sender');
+      for (const t of T.values()) if (t.global && t.state === 'active' && t.gconn === conn) upsertT({ id: t.id, state: 'failed', error: 'Link Lost' });
+    });
+    conn.on('error', () => { if (dir === 'out') this.state('#gSendState', 'bad', 'Connection Error'); });
+  },
+  async openSink(m, peerName) {
+    const t = upsertT({ id: 'g' + m.fid, dir: 'in', name: m.name, size: m.size, done: 0, state: 'active', peer: peerName + ' (Global)', global: true, cancel: false });
+    let queue = Promise.resolve(), buf = [], bufLen = 0, written = 0;
+    const FLUSH = 4 << 20;
+    let sink;
+    if (isDesktop) {
+      const id = await beam.invoke('gfile:open', { name: m.name, size: m.size, peer: peerName, rel: m.rel });
+      sink = {
+        write: (u8, off) => beam.invoke('gfile:write', { id, data: u8, offset: off }),
+        close: async ok => { const p = await beam.invoke('gfile:close', { id, ok }); upsertT({ id: t.id, path: p }); }
+      };
+    } else if (isNative) {
+      const path = await nativeUniquePath(m.name);
+      await FS.writeFile({ path, data: '', directory: 'DOCUMENTS', recursive: true });
+      sink = { write: async u8 => FS.appendFile({ path, data: await b64(u8), directory: 'DOCUMENTS' }), close: async () => upsertT({ id: t.id, nativePath: path }) };
+    } else {
+      const parts = [];
+      sink = { write: async u8 => parts.push(u8), close: async ok => { if (ok) saveBlob(new Blob(parts), m.name); } };
+    }
+    const flush = () => {
+      if (!bufLen) return queue;
+      const u8 = new Uint8Array(bufLen); let o = 0; for (const b of buf) { u8.set(new Uint8Array(b), o); o += b.byteLength; }
+      const off = written; written += bufLen; buf = []; bufLen = 0;
+      queue = queue.then(() => sink.write(u8, off));
+      return queue;
+    };
+    let got = 0, last = 0;
+    return {
+      push(ab) { buf.push(ab); bufLen += ab.byteLength; got += ab.byteLength; if (bufLen >= FLUSH) flush(); const n = performance.now(); if (n - last > 150) { last = n; upsertT({ id: t.id, done: got }); } },
+      async finish() { flush(); await queue; await sink.close(true); upsertT({ id: t.id, done: m.size, state: 'done' }); }
+    };
+  },
+  async sendFiles(files) {
+    const conn = this.out; if (!conn || !conn.open) { toast('Not Linked', 'Connect to a receiver code first.', 'err'); return; }
+    const dc = conn.dataChannel;
+    this.acks = this.acks || new Map();
+    for (const f of files) {
+      const fid = rid(8);
+      const t = upsertT({ id: 'g' + fid, dir: 'out', name: f.name, size: f.size, done: 0, state: 'active', peer: (conn.metadata && conn.metadata.name) || 'Peer', global: true, gconn: conn });
+      let stop = false; t.onCancel = () => { stop = true; };
+      dc.send(JSON.stringify({ t: 'meta', fid, name: f.name, size: f.size, rel: f.webkitRelativePath || '' }));
+      const READ = 2 << 20, PIECE = 64 << 10;
+      let off = 0, last = 0;
+      try {
+        while (off < f.size && !stop) {
+          const ab = await f.slice(off, off + READ).arrayBuffer();
+          for (let p = 0; p < ab.byteLength; p += PIECE) {
+            if (dc.bufferedAmount > (12 << 20)) await new Promise(r => { dc.onbufferedamountlow = () => { dc.onbufferedamountlow = null; r(); }; });
+            if (dc.readyState !== 'open') throw new Error('Link Lost');
+            dc.send(ab.slice(p, p + PIECE));
+          }
+          off += ab.byteLength;
+          const n = performance.now(); if (n - last > 150) { last = n; upsertT({ id: t.id, done: off - dc.bufferedAmount }); }
+        }
+        if (stop) { upsertT({ id: t.id, state: 'cancelled' }); try { conn.close(); } catch {} return; }
+        const acked = new Promise(r => this.acks.set(fid, r));
+        dc.send(JSON.stringify({ t: 'end', fid }));
+        await acked;
+        upsertT({ id: t.id, done: f.size, state: 'done' });
+      } catch (e) { upsertT({ id: t.id, state: 'failed', error: e.message }); return; }
+    }
+  }
+};
+function b64(u8) { return new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(',')[1] || ''); fr.readAsDataURL(new Blob([u8])); }); }
+function saveBlob(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 5000); }
+
+// global view wiring
+(function globalUI() {
+  const ins = $$('#gCodeIn input');
+  ins.forEach((inp, i) => {
+    inp.addEventListener('input', () => { inp.value = inp.value.replace(/[^a-z0-9]/gi, '').toUpperCase().slice(-1); if (inp.value && ins[i + 1]) ins[i + 1].focus(); sfx.tick(); });
+    inp.addEventListener('keydown', e => { if (e.key === 'Backspace' && !inp.value && ins[i - 1]) ins[i - 1].focus(); if (e.key === 'Enter') $('#gConnect').click(); });
+    inp.addEventListener('paste', e => { const t = (e.clipboardData.getData('text') || '').replace(/[^a-z0-9]/gi, '').toUpperCase(); if (t.length >= 6) { e.preventDefault(); ins.forEach((x, k) => x.value = t[k] || ''); ins[5].focus(); } });
+  });
+  $('#gConnect').onclick = () => { const c = ins.map(i => i.value).join(''); if (c.length !== 6) { toast('Enter The Full Code', 'Global codes have 6 characters.', 'err'); return; } G.connect(c); };
+  $('#gCopy').onclick = () => { copyText(G.code); toast('Code Copied', G.code + ' — share it with the sender.', 'ok', 'copy'); };
+  $('#gNew').onclick = () => { G.newCode(); G.start(); sfx.pop(); };
+  const gd = $('#gDrop');
+  gd.onclick = () => $('#gFileIn').click();
+  $('#gFileIn').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) G.sendFiles(f); };
+  gd.addEventListener('dragover', e => { e.preventDefault(); e.stopPropagation(); gd.classList.add('over'); });
+  gd.addEventListener('dragleave', () => gd.classList.remove('over'));
+  gd.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); gd.classList.remove('over'); document.body.classList.remove('dragging'); const f = [...e.dataTransfer.files].filter(x => x.size || x.type); if (f.length) G.sendFiles(f); });
+})();
+
+function myName() { return isDesktop ? (D.settings && D.settings.deviceName) || 'PC' : C.name; }
+
+// =====================================================================
+// DESKTOP
+// =====================================================================
+const D = { settings: null, port: 0, ips: [], ipIdx: 0, devices: [], links: [], nearby: [], history: [], target: null };
+async function desktopInit() {
+  const init = await beam.invoke('init');
+  Object.assign(D, init); D.history = init.history;
+  $('#verTag').textContent = 'v' + init.version; $('#aboutVer').textContent = 'v' + init.version;
+  sfx.enabled = D.settings.sounds;
+  $('#engineText').textContent = `Transfer Engine Online · Port ${D.port}`; $('#titlebar .tb-status').classList.add('on-dot');
+  todayBytes = D.history.filter(h => new Date(h.time).toDateString() === new Date().toDateString()).reduce((s, h) => s + (h.size || 0), 0);
+  renderPair(); renderDevices(); renderHistory(); renderSettings(); renderTargets();
+  beam.on((ch, data) => {
+    if (ch === 'transfer') upsertT(data);
+    else if (ch === 'devices') { D.devices = data; renderDevices(); renderTargets(); }
+    else if (ch === 'nearby') { D.nearby = data; renderDevices(); }
+    else if (ch === 'history') { D.history = data; renderHistory(); }
+    else if (ch === 'message') addMsg({ text: data.text, fromName: data.fromName, time: data.time, key: 'm' + data.seq });
+    else if (ch === 'toast') { toast(data.title, data.text, 'ok', 'link'); sfx.link(); }
+    else if (ch === 'knock') knockPrompt(data);
+    else if (ch === 'knock-cancel') { const k = $('#modalBody [data-kid="' + data + '"]'); if (k) $('#modal').hidden = true; }
+    else if (ch === 'win') {}
+  });
+  $$('[data-win]').forEach(b => b.onclick = () => beam.invoke('win', b.dataset.win));
+  $('#titlebar .tb-drag').ondblclick = () => beam.invoke('win', 'max');
+  $('#pinNew').onclick = $('#sPinNew').onclick = async () => { D.settings = await beam.invoke('settings:set', { pin: 'new' }); renderPair(); renderSettings(); sfx.pop(); toast('New PIN Created', 'Old pairings by IP will need the new PIN.', 'ok'); };
+  $('#ipSwitch').onclick = async () => { D.ips = await beam.invoke('ips'); D.ipIdx = (D.ipIdx + 1) % Math.max(1, D.ips.length); renderPair(); sfx.tick(); };
+  setInterval(async () => { const ips = await beam.invoke('ips'); if (JSON.stringify(ips) !== JSON.stringify(D.ips)) { D.ips = ips; D.ipIdx = 0; renderPair(); } }, 8000);
+  // sending
+  $('#btnFiles').onclick = async () => { const p = await beam.invoke('pick:files'); if (p.length) sendPaths(p); };
+  $('#btnFolder').onclick = async () => { const p = await beam.invoke('pick:folder'); if (p.length) sendPaths(p); };
+  $('#btnText').onclick = () => { if (!D.target) return needTarget(); textSheet(t => sendTextTo(D.target, t)); };
+  let dragDepth = 0;
+  document.addEventListener('dragenter', e => { if (view === 'home' && e.dataTransfer.types.includes('Files')) { dragDepth++; document.body.classList.add('dragging'); } });
+  document.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+  document.addEventListener('dragover', e => e.preventDefault());
+  document.addEventListener('drop', e => {
+    e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
+    if (view === 'global') { const f = [...e.dataTransfer.files]; if (f.length && G.out) G.sendFiles(f); return; }
+    const paths = [...e.dataTransfer.files].map(f => beam.pathOf(f)).filter(Boolean);
+    if (paths.length) { if (view !== 'home') go('home'); sendPaths(paths); }
+  });
+  // IP connect
+  $('#ipForm').onsubmit = async e => {
+    e.preventDefault();
+    const btn = e.submitter; btn.disabled = true;
+    try {
+      const link = await beam.invoke('link:test', { host: $('#ipHost').value.trim(), port: +$('#ipPort').value || 47800, key: $('#ipPin').value.trim() });
+      D.links = [link, ...D.links.filter(l => l.id !== link.id)]; renderDevices(); renderTargets();
+      D.target = 'link:' + link.id; renderTargets();
+      toast('PC Linked', `${link.name} is ready. Drop files to beam.`, 'ok', 'link'); sfx.link(); $('#ipPin').value = '';
+    } catch (err) { sfx.error(); toast('Could Not Connect', cleanErr(err), 'err'); }
+    btn.disabled = false;
+  };
+  // chat
+  $('#chatForm').onsubmit = e => { e.preventDefault(); const t = $('#chatText').value.trim(); if (!t) return; const to = $('#chatTo').value; if (!to) return needTarget(); sendTextTo(to, t); $('#chatText').value = ''; };
+  // history
+  $('#hSearch').oninput = renderHistory;
+  $('#hClear').onclick = async () => { D.history = await beam.invoke('history:clear'); renderHistory(); };
+  $('#hList').onclick = e => { const o = e.target.closest('[data-open]'); if (o) beam.invoke('open:path', o.dataset.open); };
+  // settings
+  $('#sName').onchange = async e => { D.settings = await beam.invoke('settings:set', { deviceName: e.target.value.trim() || 'My PC' }); renderPair(); };
+  $('#sPort').onchange = async e => { const p = +e.target.value; if (p > 1023 && p < 65535) { D.settings = await beam.invoke('settings:set', { port: p }); toast('Port Saved', 'Restart FILEJET to apply.', 'ok'); } };
+  $('#sDirBtn').onclick = async () => { const d = await beam.invoke('pick:savedir'); if (d) { D.settings = await beam.invoke('settings:set', { saveDir: d }); renderSettings(); } };
+  $('#sDirOpen').onclick = () => beam.invoke('open:savedir');
+  $$('.switch[data-set]').forEach(sw => sw.onclick = async () => { const k = sw.dataset.set; D.settings = await beam.invoke('settings:set', { [k]: !D.settings[k] }); sfx.enabled = D.settings.sounds; renderSettings(); sfx.tick(); });
+  $('#sTrusted').onclick = async e => { const b = e.target.closest('[data-untrust]'); if (!b) return; const tr = { ...D.settings.trusted }; delete tr[b.dataset.untrust]; D.settings = await beam.invoke('settings:set', { trusted: tr }); renderSettings(); };
+  $('#nearbyList').onclick = async e => {
+    const b = e.target.closest('[data-knock]'); if (!b) return;
+    const n = D.nearby.find(x => x.id === b.dataset.knock); if (!n) return;
+    const close = modal(`<div class="knock-art">${icon('hand')}</div><h3 class="c">Waiting For Approval</h3><p class="lead">Accept the request on <b>${esc(n.name)}</b> to link the two PCs.</p><div class="acts"><button class="btn" data-close>Cancel</button></div>`);
+    try {
+      const l = await beam.invoke('link:knock', n);
+      const link = await beam.invoke('link:test', l);
+      close(); D.links = [link, ...D.links.filter(x => x.id !== link.id)]; D.target = 'link:' + link.id; renderDevices(); renderTargets();
+      toast('PC Linked', link.name + ' accepted. Ready to beam.', 'ok', 'link'); sfx.link();
+    } catch (err) { close(); toast('Not Linked', cleanErr(err), 'err'); sfx.error(); }
+  };
+  $('#remoteList').onclick = async e => {
+    const r = e.target.closest('[data-unlink]'); if (r) { D.links = await beam.invoke('link:remove', r.dataset.unlink); renderDevices(); renderTargets(); return; }
+    const s = e.target.closest('[data-pick]'); if (s) { D.target = s.dataset.pick; renderTargets(); go('home'); }
+  };
+  $('#linkedList').onclick = e => { const s = e.target.closest('[data-pick]'); if (s) { D.target = s.dataset.pick; renderTargets(); go('home'); } };
+  $('#targets').onclick = e => { const b = e.target.closest('[data-t]'); if (b) { D.target = b.dataset.t; renderTargets(); sfx.tick(); } };
+}
+const cleanErr = e => String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+function needTarget() { toast('Pick Where To Send', 'Pair a phone or link a PC first.', 'err'); sfx.error(); }
+function targetList() {
+  const t = [];
+  const online = D.devices.filter(d => d.online);
+  if (online.length > 1) t.push({ key: 'dev:*', name: 'All Phones', ic: 'devices' });
+  for (const d of online) t.push({ key: 'dev:' + d.id, name: d.name, ic: d.platform === 'android' || d.platform === 'ios' ? 'phone' : 'browser' });
+  for (const l of D.links) t.push({ key: 'link:' + l.id, name: l.name, ic: 'windows', sub: l.host });
+  return t;
+}
+function renderTargets() {
+  const t = targetList();
+  if (D.target && !t.some(x => x.key === D.target)) D.target = null;
+  if (!D.target && t.length) D.target = t.find(x => x.key !== 'dev:*')?.key || t[0].key;
+  $('#targets').innerHTML = t.length ? t.map(x => `<button class="tgt ${x.key === D.target ? 'on' : ''}" data-t="${esc(x.key)}"><span class="av">${icon(x.ic)}</span>${esc(x.name)}</button>`).join('')
+    : `<span class="tgt off"><span class="av">${icon('qr')}</span>Scan The QR With Your Phone To Start</span>`;
+  const sel = $('#chatTo'); const cur = sel.value;
+  sel.innerHTML = t.length ? t.map(x => `<option value="${esc(x.key)}">To ${esc(x.name)}</option>`).join('') : '<option value="">No Device Linked</option>';
+  if (t.some(x => x.key === cur)) sel.value = cur; else if (D.target) sel.value = D.target;
+  $('#hsDevices').textContent = D.devices.filter(d => d.online).length + D.links.length;
+  $('#badgeDevices').textContent = D.devices.filter(d => d.online).length + D.nearby.length || '';
+}
+window.filejetSend = paths => sendPaths(paths); // used by automation/demo recording
+async function sendPaths(paths) {
+  if (!D.target) return needTarget();
+  sfx.whoosh(); hero && hero.pulse();
+  if (D.target.startsWith('link:')) {
+    const link = D.links.find(l => 'link:' + l.id === D.target);
+    beam.invoke('link:send', { link, paths }).catch(e => toast('Send Failed', cleanErr(e), 'err'));
+    toast('Sending…', `Sending to ${link.name}`, 'info', 'send');
+  } else {
+    const to = D.target.slice(4);
+    const offers = await beam.invoke('offer', { to, paths });
+    const name = to === '*' ? 'All Phones' : (D.devices.find(d => d.id === to) || {}).name;
+    toast(`${offers.length} File${offers.length === 1 ? '' : 's'} Sent`, `${name} is pulling them now.`, 'ok', 'send');
+  }
+}
+async function sendTextTo(target, text) {
+  if (target.startsWith('link:')) {
+    const link = D.links.find(l => 'link:' + l.id === target);
+    try { await beam.invoke('link:text', { link, text }); } catch (e) { return toast('Not Sent', cleanErr(e), 'err'); }
+  } else await beam.invoke('text:send', { to: target.slice(4), text });
+  addMsg({ text, me: true, time: Date.now() }); sfx.pop();
+}
+function knockPrompt(k) {
+  sfx.knock();
+  modal(`<div data-kid="${esc(k.kid)}"><div class="knock-art">${icon(k.device.platform === 'windows' ? 'laptop' : 'phone')}</div><h3 class="c">${esc(k.device.name)} Wants To Connect</h3>
+    <p class="lead">From ${esc(k.device.ip)} on your network. Allow it to send and receive files?</p>
+    <label class="check"><input type="checkbox" id="kTrust" checked> Trust This Device</label>
+    <div class="acts"><button class="btn" id="kNo">Decline</button><button class="btn primary" id="kYes">${icon('check')}<span>Allow</span></button></div></div>`, {
+    dismiss: false,
+    onMount(b, close) {
+      $('#kYes', b).onclick = () => { beam.invoke('knock:answer', { kid: k.kid, ok: true, trust: $('#kTrust', b).checked }); close(); sfx.link(); };
+      $('#kNo', b).onclick = () => { beam.invoke('knock:answer', { kid: k.kid, ok: false }); close(); };
+    }
+  });
+}
+function pairUrl() { const ip = (D.ips[D.ipIdx] || D.ips[0] || { ip: '127.0.0.1' }).ip; return { ip, url: `http://${ip}:${D.port}/#k=${D.settings.pin}&n=${encodeURIComponent(D.settings.deviceName)}` }; }
+function renderPair() {
+  const { ip, url } = pairUrl();
+  $('#pairAddr').textContent = `${ip}:${D.port}`;
+  $('#pairPin').textContent = D.settings.pin;
+  drawQR($('#pairQR'), url);
+}
+function drawQR(cv, text) {
+  const qr = qrcode(0, 'H'); qr.addData(text); qr.make();
+  const n = qr.getModuleCount(), S = 10, pad = 0, size = n * S + pad * 2;
+  cv.width = cv.height = size; const x = cv.getContext('2d'); x.clearRect(0, 0, size, size);
+  const finder = (r, c) => (r < 7 && c < 7) || (r < 7 && c >= n - 7) || (r >= n - 7 && c < 7);
+  const mid = n / 2, hole = n * 0.13;
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    if (!qr.isDark(r, c) || finder(r, c)) continue;
+    if (Math.abs(r - mid + .5) < hole && Math.abs(c - mid + .5) < hole) continue;
+    const t = (r + c) / (2 * n);
+    x.fillStyle = '#0B1530';
+    x.beginPath(); x.roundRect(pad + c * S + 1, pad + r * S + 1, S - 2, S - 2, 3.2); x.fill();
+  }
+  const eye = (r, c, col) => {
+    const X = pad + c * S, Y = pad + r * S;
+    x.fillStyle = col; x.beginPath(); x.roundRect(X, Y, 7 * S, 7 * S, 18); x.fill();
+    x.fillStyle = '#fff'; x.beginPath(); x.roundRect(X + S, Y + S, 5 * S, 5 * S, 12); x.fill();
+    x.fillStyle = '#0B1530'; x.beginPath(); x.roundRect(X + 2 * S, Y + 2 * S, 3 * S, 3 * S, 8); x.fill();
+  };
+  eye(0, 0, '#1F6FFF'); eye(0, n - 7, '#1F6FFF'); eye(n - 7, 0, '#1F6FFF');
+}
+function devRow(icn, name, sub, online, actions) { return `<div class="dv"><div class="av">${icon(icn)}<span class="live ${online ? '' : 'off'}"></span></div><div class="meta"><b>${esc(name)}</b><span>${esc(sub)}</span></div>${actions || ''}</div>`; }
+function renderDevices() {
+  $('#nearbyList').innerHTML = D.nearby.length ? D.nearby.map(n => devRow('laptop', n.name, `${n.host}:${n.port}`, true, `<button class="btn" data-knock="${esc(n.id)}">${icon('link')}Link</button>`)).join('')
+    : `<div class="empty-s">${icon('radar')}Open FILEJET on another PC on this Wi-Fi and it will appear here.</div>`;
+  const devs = [...D.devices].sort((a, b) => b.online - a.online || b.lastSeen - a.lastSeen);
+  $('#linkedList').innerHTML = devs.length ? devs.map(d => devRow(d.platform === 'android' || d.platform === 'ios' ? 'phone' : 'browser', d.name, `${d.ip} · ${d.online ? 'Online' : 'Seen ' + fmtAgo(d.lastSeen)}`, d.online, d.online ? `<button class="btn" data-pick="dev:${esc(d.id)}">${icon('send')}Send</button>` : '')).join('')
+    : `<div class="empty-s">${icon('qr')}Scan the pairing QR on the Send page with your phone.</div>`;
+  $('#remoteList').innerHTML = D.links.map(l => devRow('windows', l.name, `${l.host}:${l.port} · Linked PC`, true, `<button class="btn" data-pick="link:${esc(l.id)}">${icon('send')}Send</button><button class="mini" data-unlink="${esc(l.id)}" title="Remove">${icon('trash')}</button>`)).join('');
+  renderTargets();
+}
+function renderHistory() {
+  const q = ($('#hSearch').value || '').toLowerCase();
+  const list = D.history.filter(h => !q || h.name.toLowerCase().includes(q) || String(h.peer).toLowerCase().includes(q)).slice(0, 300);
+  $('#hList').innerHTML = list.length ? list.map(h => `<div class="hr">${ftBadge(h.name)}<div><b>${esc(h.name)}</b><span>${h.dir === 'in' ? 'Received From' : 'Sent To'} ${esc(h.peer)}</span></div><span>${fmtB(h.size)}</span><span>${fmtAgo(h.time)}${h.ms ? ' · ' + fmtS(h.size / Math.max(h.ms / 1000, 0.05)) : ''}</span>
+    <div class="row-btns">${h.path ? `<button class="mini" data-open="${esc(h.path)}" title="Open">${icon('eye')}</button><button class="mini" data-show="${esc(h.path)}" title="Show In Folder">${icon('folder')}</button>` : ''}</div></div>`).join('')
+    : `<div class="empty-s">${icon('clock')}Your transfer history will show up here.</div>`;
+}
+function renderSettings() {
+  const s = D.settings;
+  $('#sName').value = s.deviceName; $('#sDir').value = s.saveDir; $('#sPort').value = s.port; $('#sPin').textContent = s.pin;
+  $$('.switch[data-set]').forEach(sw => sw.classList.toggle('on', !!s[sw.dataset.set]));
+  const tr = Object.entries(s.trusted || {});
+  $('#sTrusted').innerHTML = tr.length ? tr.map(([id, v]) => `<span class="chip">${esc(v.name)}<button data-untrust="${esc(id)}" title="Remove">${icon('x')}</button></span>`).join('') : '<span class="muted small">No trusted devices yet.</span>';
+}
+
+// =====================================================================
+// CLIENT (Android app / phone browser)
+// =====================================================================
+const C = {
+  id: LS.get('dev', null) || (() => { const v = rid(10); LS.set('dev', v); return v; })(),
+  name: LS.get('name', null) || (isNative ? 'Android Phone' : /iphone|ipad/i.test(navigator.userAgent) ? 'iPhone' : /android/i.test(navigator.userAgent) ? 'Android Phone' : 'Web Browser'),
+  conn: null, seq: 0, alive: false, autoSave: LS.get('autoSave', true), recent: LS.get('recent', null), polling: 0
+};
+function platformName() { return isNative ? 'android' : /iphone|ipad/i.test(navigator.userAgent) ? 'ios' : /android/i.test(navigator.userAgent) ? 'android' : 'browser'; }
+function base(c = C.conn) { return `http://${c.host}:${c.port}`; }
+async function api(path, body, { conn = C.conn, timeout = 15000, method } = {}) {
+  const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), timeout);
+  try {
+    const r = await fetch(base(conn) + path, { method: method || (body ? 'POST' : 'GET'), signal: ctl.signal, headers: Object.assign({ 'x-beam-key': conn.key || '', 'x-beam-dev': C.id }, body ? { 'content-type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+    return j;
+  } catch (e) { if (e.name === 'AbortError') throw new Error('Timed Out'); throw e; }
+  finally { clearTimeout(tm); }
+}
+async function clientConnect(host, port, key, name) {
+  const conn = { host, port: +port || 47800, key, name: name || host };
+  const r = await api('/api/hello', { name: C.name, platform: platformName() }, { conn, timeout: 7000 });
+  conn.name = r.host.name; conn.id = r.host.id; conn.boot = r.boot;
+  C.conn = conn; C.alive = true;
+  C.seq = LS.get('seq.' + conn.id + '.' + r.boot, 0);
+  C.recent = conn; LS.set('recent', conn);
+  setClientUI(); sfx.link(); toast('Connected', 'Linked with ' + conn.name, 'ok', 'link');
+  pollLoop(++C.polling);
+  return conn;
+}
+function clientDisconnect() { C.conn = null; C.alive = false; C.polling++; setClientUI(); }
+function setClientUI() {
+  const on = !!C.conn;
+  $('#cDisconnected').hidden = on; $('#cConnected').hidden = !on;
+  const pill = $('#abStatus'); pill.classList.toggle('ok', on && C.alive);
+  pill.querySelector('.t').textContent = on ? (C.alive ? C.conn.name : 'Reconnecting…') : 'Not Connected';
+  if (on) { $('#cHostName').textContent = C.conn.name; $('#cHostAddr').textContent = `${C.conn.host}:${C.conn.port}`; }
+  $('#cRecentName').textContent = C.recent ? C.recent.name : 'No Recent PC';
+  $('#cSaveHint').textContent = isNative ? 'Saved To Documents/FILEJET' : '';
+}
+async function pollLoop(gen) {
+  let fails = 0;
+  while (C.conn && gen === C.polling) {
+    try {
+      const r = await api('/api/events?since=' + C.seq, null, { timeout: 35000 });
+      if (gen !== C.polling) return;
+      if (!C.alive) { C.alive = true; setClientUI(); }
+      fails = 0;
+      for (const m of r.messages) addMsg({ text: m.text, fromName: m.fromName, time: m.time, key: 'm' + m.seq });
+      for (const o of r.offers) receiveOffer(o);
+      if (r.boot && r.boot !== C.conn.boot) { C.conn.boot = r.boot; C.seq = 0; api('/api/hello', { name: C.name, platform: platformName() }).catch(() => {}); continue; } // PC restarted
+      C.seq = Math.max(C.seq, r.seq || 0); LS.set('seq.' + C.conn.id + '.' + C.conn.boot, C.seq);
+    } catch (e) {
+      if (gen !== C.polling) return;
+      fails++; if (C.alive) { C.alive = false; setClientUI(); }
+      if (/PIN/i.test(e.message)) { toast('PIN Changed', 'Scan the new QR code on your PC.', 'err'); clientDisconnect(); return; }
+      await sleep(Math.min(8000, 1000 * fails));
+      if (fails > 2) { try { await api('/api/hello', { name: C.name, platform: platformName() }, { timeout: 5000 }); } catch {} }
+    }
+  }
+}
+// --- receive from PC ---
+const offerQueue = [], waitingOffers = []; let offerBusy = 0;
+function receiveOffer(o) {
+  if (T.has('o' + o.id)) return;
+  upsertT({ id: 'o' + o.id, dir: 'in', name: o.name, size: o.size, done: 0, state: C.autoSave ? 'queued' : 'waiting', peer: C.conn.name, cancel: false });
+  if (!C.autoSave) { waitingOffers.push(o); toast('File Waiting', o.name + ' — turn on Auto-Save to download.', 'info', 'download'); return; }
+  offerQueue.push(o); pumpOffers();
+}
+async function pumpOffers() {
+  while (offerQueue.length && offerBusy < 2) {
+    offerBusy++;
+    const o = offerQueue.shift();
+    downloadOffer(o).catch(e => upsertT({ id: 'o' + o.id, state: 'failed', error: e.message })).finally(() => { offerBusy--; pumpOffers(); });
+  }
+}
+async function nativeUniquePath(name) {
+  name = String(name).replace(/[\\/:*?"<>|]/g, '_');
+  const dot = name.lastIndexOf('.'); const b = dot > 0 ? name.slice(0, dot) : name, e = dot > 0 ? name.slice(dot) : '';
+  for (let i = 0; i < 500; i++) {
+    const p = `FILEJET/${i ? `${b} (${i})${e}` : name}`;
+    try { await FS.stat({ path: p, directory: 'DOCUMENTS' }); } catch { return p; }
+  }
+  return `FILEJET/${Date.now()}-${name}`;
+}
+let fsProgressHooked = false; const dlMap = new Map();
+async function downloadOffer(o) {
+  const url = `${base()}/api/file?id=${encodeURIComponent(o.id)}&k=${encodeURIComponent(C.conn.key)}&dev=${C.id}`;
+  const tid = 'o' + o.id;
+  upsertT({ id: tid, state: 'active' });
+  if (isNative) {
+    if (!fsProgressHooked) { fsProgressHooked = true; FS.addListener('progress', p => { const id = dlMap.get(p.url); if (id) upsertT({ id, done: p.bytes }); }); }
+    const path = await nativeUniquePath(o.name);
+    dlMap.set(url, tid);
+    await FS.downloadFile({ url, path, directory: 'DOCUMENTS', progress: true, recursive: true });
+    dlMap.delete(url);
+    upsertT({ id: tid, done: o.size, state: 'done', nativePath: path });
+  } else {
+    const a = document.createElement('a'); a.href = url; a.download = o.name; document.body.appendChild(a); a.click(); a.remove();
+    upsertT({ id: tid, done: o.size, state: 'done', peer: C.conn.name + ' · Browser Download' });
+  }
+  api('/api/file/ack', { id: o.id }).catch(() => {});
+}
+// --- send to PC (parallel chunked upload) ---
+function xhrPut(url, blob, onProg, holder) {
+  return new Promise((res, rej) => {
+    const x = new XMLHttpRequest(); holder.x = x;
+    x.open('PUT', url); x.setRequestHeader('x-beam-key', C.conn.key); x.setRequestHeader('x-beam-dev', C.id);
+    x.upload.onprogress = e => onProg(e.loaded);
+    x.onload = () => x.status < 400 ? res() : rej(new Error('Upload Error ' + x.status));
+    x.onerror = () => rej(new Error('Network Error')); x.onabort = () => rej(new Error('Cancelled'));
+    x.send(blob);
+  });
+}
+async function clientSend(files) {
+  if (!C.conn) { toast('Not Connected', 'Scan your PC\'s QR code first.', 'err'); return; }
+  sfx.whoosh(); hero && hero.pulse(); go('transfers');
+  const q = [...files];
+  const one = async f => {
+    const t = upsertT({ id: 'u' + rid(8), dir: 'out', name: f.name, size: f.size, done: 0, state: 'active', peer: C.conn.name });
+    let stopped = false; const xs = [];
+    let upId = null;
+    t.onCancel = () => { stopped = true; xs.forEach(h => h.x && h.x.abort()); if (upId) api('/api/upload/cancel', { id: upId }).catch(() => {}); };
+    try {
+      const init = await api('/api/upload/init', { name: f.name, size: f.size, rel: f.webkitRelativePath || '' });
+      upId = init.id;
+      const CH = 4 << 20; const offs = []; for (let o = 0; o < f.size; o += CH) offs.push(o);
+      let doneBytes = 0; const inflight = new Map(); let last = 0;
+      const prog = () => { const n = performance.now(); if (n - last > 120) { last = n; let s = doneBytes; inflight.forEach(v => s += v); upsertT({ id: t.id, done: Math.min(f.size, s) }); } };
+      await Promise.all(Array.from({ length: Math.min(4, offs.length || 1) }, async (_, lane) => {
+        const h = {}; xs.push(h);
+        while (offs.length && !stopped) {
+          const o = offs.shift(); const blob = f.slice(o, o + CH);
+          await xhrPut(`${base()}/api/upload/chunk?id=${init.id}&offset=${o}`, blob, l => { inflight.set(lane, l); prog(); }, h);
+          inflight.delete(lane); doneBytes += blob.size; prog();
+        }
+      }));
+      if (stopped) throw new Error('Cancelled');
+      await api('/api/upload/done', { id: init.id });
+      upsertT({ id: t.id, done: f.size, state: 'done' });
+      hist({ dir: 'out', name: f.name, size: f.size, peer: C.conn.name });
+    } catch (e) { upsertT({ id: t.id, state: stopped ? 'cancelled' : 'failed', error: e.message }); }
+  };
+  await Promise.all(Array.from({ length: Math.min(2, q.length) }, async () => { while (q.length) await one(q.shift()); }));
+}
+function hist(h) { const l = LS.get('hist', []); l.unshift({ ...h, time: Date.now() }); LS.set('hist', l.slice(0, 300)); }
+
+// --- QR scanner ---
+let scanStream = null, scanRaf = 0;
+async function openScanner() {
+  const ov = $('#scanner'); ov.hidden = false;
+  try {
+    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+  } catch (e) { ov.hidden = true; toast('Camera Blocked', 'Allow camera access, or use Radar / Enter IP instead.', 'err'); return; }
+  const v = $('#scanVideo'); v.srcObject = scanStream; await v.play().catch(() => {});
+  const cv = document.createElement('canvas'), x = cv.getContext('2d', { willReadFrequently: true });
+  const loop = () => {
+    scanRaf = requestAnimationFrame(loop);
+    if (v.readyState < 2) return;
+    const w = 480, h = Math.round(v.videoHeight / v.videoWidth * w) || 360; cv.width = w; cv.height = h;
+    x.drawImage(v, 0, 0, w, h);
+    const code = jsQR(x.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' });
+    if (code && code.data) { const p = parsePair(code.data); if (p) { sfx.scan(); closeScanner(); connectFromPair(p); } }
+  };
+  loop();
+}
+function closeScanner() { cancelAnimationFrame(scanRaf); if (scanStream) scanStream.getTracks().forEach(t => t.stop()); scanStream = null; $('#scanner').hidden = true; }
+function parsePair(s) {
+  try {
+    const u = new URL(s);
+    const h = new URLSearchParams(u.hash.slice(1));
+    if (!h.get('k')) return null;
+    return { host: u.hostname, port: +u.port || 47800, key: h.get('k'), name: h.get('n') || u.hostname };
+  } catch { return null; }
+}
+async function connectFromPair(p) {
+  const close = modal(`<div class="knock-art">${icon('link')}</div><h3 class="c">Connecting To ${esc(p.name)}</h3><p class="lead">${esc(p.host)}:${p.port}</p>`, { dismiss: false });
+  try { await clientConnect(p.host, p.port, p.key, p.name); close(); go('home'); }
+  catch (e) { close(); sfx.error(); toast('Could Not Connect', e.message + ' — make sure both are on the same Wi-Fi.', 'err'); }
+}
+// --- radar ---
+async function localSubnets() {
+  const subs = new Set();
+  if (C.recent) subs.add(C.recent.host.split('.').slice(0, 3).join('.'));
+  if (!isNative && /^\d+\.\d+\.\d+\.\d+$/.test(location.hostname)) subs.add(location.hostname.split('.').slice(0, 3).join('.'));
+  try {
+    const pc = new RTCPeerConnection({ iceServers: [] }); pc.createDataChannel('x');
+    await pc.setLocalDescription(await pc.createOffer());
+    await new Promise(r => { pc.onicecandidate = e => { if (!e.candidate) r(); else { const m = /(\d+\.\d+\.\d+)\.\d+/.exec(e.candidate.candidate); if (m && !m[1].startsWith('127')) subs.add(m[1]); } }; setTimeout(r, 1200); });
+    pc.close();
+  } catch {}
+  ['192.168.1', '192.168.0', '192.168.100', '192.168.18', '192.168.10', '192.168.2', '10.0.0', '192.168.8', '192.168.43', '172.20.10', '10.0.1', '192.168.31'].forEach(s => subs.add(s));
+  return [...subs];
+}
+async function openRadar() {
+  const ov = $('#radar'); ov.hidden = false; $('#radarBlips').innerHTML = ''; $('#radarList').innerHTML = ''; $('#radarText').textContent = 'Scanning your Wi-Fi for FILEJET PCs…';
+  let open = true; const found = new Map();
+  $$('[data-close]', ov).forEach(b => b.onclick = () => { open = false; ov.hidden = true; });
+  ov.onclick = e => { if (e.target === ov) { open = false; ov.hidden = true; } };
+  const subs = await localSubnets();
+  const ips = []; for (const s of subs) for (let i = 1; i < 255; i++) ips.push(`${s}.${i}`);
+  let idx = 0;
+  const probe = async () => {
+    while (open && idx < ips.length) {
+      const ip = ips[idx++];
+      const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 900);
+      try {
+        const r = await fetch(`http://${ip}:47800/api/info`, { signal: ctl.signal });
+        const j = await r.json();
+        if (j.app === 'FILEJET' && !found.has(j.id)) { found.set(j.id, { ...j, host: ip }); addBlip({ ...j, host: ip }, found.size); }
+      } catch {} finally { clearTimeout(tm); }
+    }
+  };
+  await Promise.all(Array.from({ length: 48 }, probe));
+  if (open) $('#radarText').textContent = found.size ? `Found ${found.size} PC${found.size > 1 ? 's' : ''}. Tap one to connect.` : 'No PCs found. Make sure FILEJET is open on your PC and both are on the same Wi-Fi — or scan the QR.';
+}
+function addBlip(d, n) {
+  sfx.pop();
+  const a = (n * 137) % 360 * Math.PI / 180, r = 70 + (n % 2) * 30;
+  const b = document.createElement('div'); b.className = 'blip'; b.style.left = (120 + Math.cos(a) * r) + 'px'; b.style.top = (120 + Math.sin(a) * r) + 'px'; b.innerHTML = icon('laptop');
+  $('#radarBlips').appendChild(b);
+  const row = document.createElement('div'); row.innerHTML = devRow('laptop', d.name, `${d.host}:${d.port}`, true, `<button class="btn primary">${icon('link')}<span>Connect</span></button>`);
+  const el = row.firstChild; $('#radarList').appendChild(el);
+  const doKnock = async () => {
+    $('#radar').hidden = true;
+    const close = modal(`<div class="knock-art">${icon('hand')}</div><h3 class="c">Approve On Your PC</h3><p class="lead">Tap <b>Allow</b> on <b>${esc(d.name)}</b> to finish linking.</p>`, { dismiss: false });
+    try {
+      const r = await fetch(`http://${d.host}:${d.port}/api/knock`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: C.id, name: C.name, platform: platformName() }) });
+      const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Declined');
+      await clientConnect(d.host, d.port, j.key, d.name); close(); go('home');
+    } catch (e) { close(); sfx.error(); toast('Not Connected', e.message, 'err'); }
+  };
+  el.querySelector('.btn').onclick = doKnock; b.onclick = doKnock;
+}
+function ipSheet() {
+  modal(`<div class="sheet-h"><b>Connect By IP</b><button class="mini" data-close>${icon('x')}</button></div>
+    <p class="muted" style="margin:0 0 14px;line-height:1.5">Works on the same Wi-Fi with the PC's local IP — and from another city or country with its public IP (port forwarded) or a VPN IP. No router access? Use Global Code.</p>
+    <label class="field"><span>IP Address Or Host</span><input id="iHost" placeholder="192.168.1.5" autocomplete="off" value="${esc(C.recent ? C.recent.host : '')}"></label>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="field"><span>Port</span><input id="iPort" value="47800" inputmode="numeric"></label><label class="field"><span>PIN</span><input id="iPin" inputmode="numeric" maxlength="6" placeholder="6 Digits"></label></div>
+    <div class="acts"><button class="btn primary" id="iGo">${icon('link')}<span>Connect</span></button></div>`, {
+    onMount(b, close) {
+      $('#iGo', b).onclick = async () => {
+        const btn = $('#iGo', b); btn.disabled = true;
+        try { await clientConnect($('#iHost', b).value.trim(), $('#iPort', b).value, $('#iPin', b).value.trim()); close(); }
+        catch (e) { sfx.error(); toast('Could Not Connect', e.message, 'err'); btn.disabled = false; }
+      };
+    }
+  });
+}
+function clientInit() {
+  $('#cScan').onclick = openScanner; $('#scanClose').onclick = closeScanner;
+  $('#cRadar').onclick = openRadar; $('#cIp').onclick = ipSheet; $('#cGlobal').onclick = $('#cOpenGlobal').onclick = () => go('global');
+  $('#cRecent').onclick = () => { if (C.recent) connectFromPair(C.recent); else toast('No Recent PC', 'Connect once and it will be remembered.'); };
+  $('#cDisconnect').onclick = () => { clientDisconnect(); sfx.tap(); };
+  $('#abStatus').onclick = () => go('home');
+  $('#cSendFiles').onclick = () => $('#fileIn').click();
+  $('#cSendMedia').onclick = () => $('#mediaIn').click();
+  for (const id of ['#fileIn', '#mediaIn']) $(id).onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) clientSend(f); };
+  $('#cSendText').onclick = () => textSheet(t => clientText(t));
+  $('#chatForm').onsubmit = e => { e.preventDefault(); const t = $('#chatText').value.trim(); if (!t) return; clientText(t); $('#chatText').value = ''; };
+  // settings
+  $('#sName').value = C.name; $('#sName').onchange = e => { C.name = e.target.value.trim() || C.name; LS.set('name', C.name); if (C.conn) api('/api/hello', { name: C.name, platform: platformName() }).catch(() => {}); };
+  const sw = { sounds: () => sfx.enabled, autoSave: () => C.autoSave };
+  $$('.switch[data-set]').forEach(s => { const k = s.dataset.set; if (!sw[k]) return; s.classList.toggle('on', sw[k]()); s.onclick = () => { if (k === 'sounds') { sfx.enabled = !sfx.enabled; LS.set('sounds', sfx.enabled); } else { C.autoSave = !C.autoSave; LS.set('autoSave', C.autoSave); if (C.autoSave && waitingOffers.length) { offerQueue.push(...waitingOffers.splice(0)); pumpOffers(); } } s.classList.toggle('on', sw[k]()); sfx.tick(); }; });
+  $('#aboutVer').textContent = 'v1.0.0';
+  if (!isNative) $('#sDirC').value = 'Your Browser\'s Downloads Folder';
+  setClientUI();
+  // auto-connect: opened from the PC's QR in a browser, or last PC
+  const p = !isNative && location.protocol.startsWith('http') && location.hash.includes('k=') ? parsePair(location.href) : null;
+  if (p) { history.replaceState(null, '', location.pathname); connectFromPair(p); }
+  else if (C.recent) clientConnect(C.recent.host, C.recent.port, C.recent.key, C.recent.name).catch(() => {});
+  if (isNative && FS.requestPermissions) FS.requestPermissions().catch(() => {});
+  // Android back button
+  if (isNative && Cap.Plugins.App) Cap.Plugins.App.addListener('backButton', () => { if (!$('#scanner').hidden) closeScanner(); else if (!$('#modal').hidden) $('#modal').hidden = true; else if (!$('#radar').hidden) $('#radar').hidden = true; else if (view !== 'home') go('home'); else Cap.Plugins.App.minimizeApp && Cap.Plugins.App.minimizeApp(); });
+}
+async function clientText(t) {
+  if (G.out && view === 'global') { G.out.dataChannel.send(JSON.stringify({ t: 'text', text: t })); addMsg({ text: t, me: true }); return; }
+  if (!C.conn) return toast('Not Connected', 'Connect to your PC first.', 'err');
+  try { await api('/api/text', { text: t }); addMsg({ text: t, me: true, time: Date.now() }); sfx.pop(); } catch (e) { toast('Not Sent', e.message, 'err'); }
+}
+
+// =====================================================================
+// BOOT
+// =====================================================================
+let hero = null;
+async function boot() {
+  paintIcons();
+  sfx.enabled = LS.get('sounds', true);
+  try {
+    if (isDesktop) hero = createHero($('#hero3d'));
+    else hero = createHero($('#hero3dc'), { compact: true });
+  } catch (e) { console.warn('3D unavailable', e); }
+  try { if (isDesktop) await desktopInit(); else clientInit(); } catch (e) { console.error(e); toast('Startup Problem', e.message, 'err'); }
+  renderT();
+  setTimeout(() => G.ensure(), 1500);
+  setTimeout(() => { document.body.classList.remove('booting'); setTimeout(() => { const sp = $('#splash'); sp && sp.remove(); }, 700); }, 900);
+}
+if (isDesktop) {
+  // link:text handler lives in main via generic invoke
+}
+boot();

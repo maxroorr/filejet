@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="theme-color" content="#1F6FFF">
+<title>FILEJET — Send Any File, Anywhere</title>
+<link rel="icon" href="icon-256.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="booting">
+<div class="bgfx" aria-hidden="true"></div>
+
+<!-- ============ SPLASH ============ -->
+<div id="splash">
+  <div class="sp-mark"><img src="glyph-white.svg" alt=""></div>
+  <img class="sp-word" src="wordmark-white.svg" alt="FILEJET">
+  <div class="sp-tag">Send Any File, Anywhere</div>
+  <div class="sp-bar"><i></i></div>
+</div>
+
+<!-- ============ DESKTOP TITLEBAR ============ -->
+<header id="titlebar" class="only-desktop">
+  <div class="tb-brand"><img class="wm" src="wordmark-white.svg" alt="FILEJET"><span class="ver" id="verTag"></span></div>
+  <div class="tb-drag"></div>
+  <div class="tb-status"><span class="dot"></span><span id="engineText">Starting Transfer Engine…</span></div>
+  <div class="tb-ctrls">
+    <button data-win="min" title="Minimize"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+    <button data-win="max" title="Maximize"><svg viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.6"/></svg></button>
+    <button data-win="close" class="x" title="Close"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>
+  </div>
+</header>
+
+<!-- ============ MOBILE APP BAR ============ -->
+<header id="appbar" class="only-client">
+  <div class="ab-brand"><img class="wm" src="wordmark.svg" alt="FILEJET"></div>
+  <button class="ab-pill" id="abStatus"><span class="dot"></span><span class="t">Not Connected</span></button>
+</header>
+
+<div id="shell">
+  <!-- ============ DESKTOP SIDEBAR ============ -->
+  <nav id="sidebar" class="only-desktop">
+    <a class="nav on" data-go="home"><i data-i="send"></i><span>Send</span></a>
+    <a class="nav" data-go="devices"><i data-i="devices"></i><span>Devices</span><b class="badge" id="badgeDevices"></b></a>
+    <a class="nav" data-go="global"><i data-i="globe"></i><span>Global Send</span></a>
+    <a class="nav" data-go="transfers"><i data-i="bolt"></i><span>Transfers</span><b class="badge hot" id="badgeTransfers"></b></a>
+    <a class="nav" data-go="chat"><i data-i="chat"></i><span>Clipboard &amp; Chat</span><b class="badge hot" id="badgeChat"></b></a>
+    <a class="nav" data-go="history"><i data-i="clock"></i><span>History</span></a>
+    <a class="nav" data-go="settings"><i data-i="gear"></i><span>Settings</span></a>
+    <div class="side-fill"></div>
+    <div class="side-card">
+      <div class="sc-title">Today</div>
+      <div class="sc-row"><span>Sent</span><b id="statToday">0 B</b></div>
+      <div class="sc-row"><span>Top Speed</span><b id="statTop">—</b></div>
+      <div class="sc-meter"><i id="statMeter"></i></div>
+    </div>
+    <a class="made" data-url="https://www.linkedin.com/company/nexorallc-official">Made by <b>NEXORA LLC</b></a>
+  </nav>
+
+  <main id="main">
+    <!-- ================= HOME ================= -->
+    <section class="view on" id="v-home">
+      <!-- desktop home -->
+      <div class="only-desktop home-grid">
+        <div class="hero card glass">
+          <canvas id="hero3d"></canvas>
+          <div class="hero-copy">
+            <div class="eyebrow"><span class="pulse"></span>Ready To Receive</div>
+            <h1>Send Any<br>File, <em>Anywhere.</em></h1>
+            <p>Phone to PC, PC to PC, city to city. Full Wi-Fi speed, no cables, no cloud, no size limit.</p>
+          </div>
+          <div class="hero-stats">
+            <div class="hs"><b id="hsDevices">0</b><span>Linked Devices</span></div>
+            <div class="hs"><b id="hsFiles">0</b><span>Files Sent</span></div>
+            <div class="hs"><b id="hsSpeed">—</b><span>Live Speed</span></div>
+          </div>
+        </div>
+
+        <div class="pair card">
+          <div class="card-h"><i data-i="qr"></i><div><h3>Pair A Phone</h3><p>Scan with the FILEJET app or any phone camera</p></div></div>
+          <div class="qr-wrap"><div class="qr-frame"><canvas id="pairQR"></canvas><span class="qc q1"></span><span class="qc q2"></span><span class="qc q3"></span><span class="qc q4"></span><img class="qr-logo" src="glyph.svg" alt=""></div></div>
+          <div class="pair-meta">
+            <div class="pm"><span>Address</span><b id="pairAddr" class="mono">—</b><button class="mini" id="ipSwitch" title="Switch Network"><i data-i="swap"></i></button></div>
+            <div class="pm"><span>PIN</span><b id="pairPin" class="pin">------</b><button class="mini" id="pinNew" title="New PIN"><i data-i="refresh"></i></button></div>
+          </div>
+        </div>
+
+        <div class="drop card" id="dropZone">
+          <div class="drop-art"><img src="glyph.svg" alt=""><span class="ring r1"></span><span class="ring r2"></span></div>
+          <h2>Drop Files Or Folders To Send</h2>
+          <p>Send To</p>
+          <div class="targets" id="targets"></div>
+          <div class="drop-actions">
+            <button class="btn primary" id="btnFiles"><i data-i="file"></i>Choose Files</button>
+            <button class="btn" id="btnFolder"><i data-i="folder"></i>Choose Folder</button>
+            <button class="btn" id="btnText"><i data-i="chat"></i>Send Text</button>
+          </div>
+          <div class="drop-over"><div><i data-i="upload"></i><b>Release To Send</b></div></div>
+        </div>
+
+        <div class="mini-transfers card">
+          <div class="card-h row"><h3>Live Transfers</h3><a class="link" data-go="transfers">View All</a></div>
+          <div id="miniList" class="tlist"></div>
+        </div>
+      </div>
+
+      <!-- client home -->
+      <div class="only-client client-home">
+        <div class="c-hero">
+          <canvas id="hero3dc"></canvas>
+          <div class="c-hero-copy"><h1>Send Any File,<br><em>Anywhere.</em></h1></div>
+        </div>
+        <div id="cDisconnected">
+          <button class="big-cta" id="cScan"><span class="bc-ico"><i data-i="scan"></i></span><span><b>Scan QR Code</b><small>Point at the code on your PC</small></span><i data-i="chev" class="chev"></i></button>
+          <div class="cta-grid">
+            <button class="tile t-lagoon" id="cRadar"><i data-i="radar"></i><b>Radar</b><small>Find PCs Nearby</small></button>
+            <button class="tile t-lilac" id="cIp"><i data-i="ip"></i><b>Enter IP</b><small>Any City, Any Country</small></button>
+            <button class="tile t-coral" id="cGlobal"><i data-i="globe"></i><b>Global Code</b><small>No Setup Needed</small></button>
+            <button class="tile t-butter" id="cRecent"><i data-i="clock"></i><b>Recent</b><small id="cRecentName">No Recent PC</small></button>
+          </div>
+        </div>
+        <div id="cConnected" hidden>
+          <div class="host card">
+            <div class="host-ava"><i data-i="laptop"></i><span class="live"></span></div>
+            <div class="host-meta"><b id="cHostName">—</b><span id="cHostAddr" class="mono">—</span></div>
+            <button class="mini" id="cDisconnect" title="Disconnect"><i data-i="x"></i></button>
+          </div>
+          <div class="send-grid">
+            <button class="sg sg1" id="cSendFiles"><i data-i="file"></i><b>Files</b><small>Any Type, Any Size</small></button>
+            <button class="sg sg2" id="cSendMedia"><i data-i="image"></i><b>Photos &amp; Videos</b><small>Straight From Gallery</small></button>
+            <button class="sg sg3" id="cSendText"><i data-i="chat"></i><b>Text &amp; Links</b><small>Instant Clipboard</small></button>
+            <button class="sg sg4" id="cOpenGlobal"><i data-i="globe"></i><b>Global Send</b><small>Send Worldwide</small></button>
+          </div>
+          <div class="card">
+            <div class="card-h row"><h3>Incoming From PC</h3><span class="muted small" id="cSaveHint"></span></div>
+            <div id="cIncoming" class="tlist"><div class="empty-s">Files your PC sends will land here automatically.</div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= DEVICES ================= -->
+    <section class="view" id="v-devices">
+      <div class="view-h"><h2>Devices</h2><p>Every phone and PC connected to this PC.</p></div>
+      <div class="dev-grid">
+        <div class="card">
+          <div class="card-h"><i data-i="radar"></i><div><h3>Nearby PCs</h3><p>FILEJET PCs on your Wi-Fi, found automatically</p></div></div>
+          <div id="nearbyList" class="dlist"></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><i data-i="phone"></i><div><h3>Linked Phones &amp; Browsers</h3><p>Devices connected to this PC</p></div></div>
+          <div id="linkedList" class="dlist"></div>
+        </div>
+        <div class="card span2">
+          <div class="card-h"><i data-i="ip"></i><div><h3>Connect By IP — Any City, Any Country</h3><p>Enter the other PC's address and PIN. On the same Wi-Fi use its local IP; across the internet use its public IP with port forwarding, or a VPN IP (Tailscale, ZeroTier). No router access? Use Global Send.</p></div></div>
+          <form class="ip-form" id="ipForm">
+            <label><span>IP Address Or Host</span><input id="ipHost" placeholder="e.g. 203.0.113.25" required autocomplete="off"></label>
+            <label class="sm"><span>Port</span><input id="ipPort" value="47800" inputmode="numeric"></label>
+            <label class="sm"><span>PIN</span><input id="ipPin" placeholder="6 Digits" inputmode="numeric" maxlength="6" required></label>
+            <button class="btn primary" type="submit"><i data-i="link"></i>Connect</button>
+          </form>
+          <div id="remoteList" class="dlist"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= GLOBAL ================= -->
+    <section class="view" id="v-global">
+      <div class="view-h"><h2>Global Send</h2><p>Send to anyone, anywhere — different city, different country, behind any router. Just share a code.</p></div>
+      <div class="g-grid">
+        <div class="card g-card g-recv">
+          <div class="g-orb"><span></span><span></span><span></span><i data-i="globe"></i></div>
+          <h3>Receive</h3>
+          <p>Share this code with the sender.</p>
+          <div class="g-code" id="gMyCode">······</div>
+          <div class="g-state" id="gRecvState"><span class="dot"></span>Starting…</div>
+          <div class="row-btns"><button class="btn" id="gCopy"><i data-i="copy"></i>Copy Code</button><button class="btn ghost" id="gNew"><i data-i="refresh"></i>New Code</button></div>
+        </div>
+        <div class="card g-card g-send">
+          <h3>Send</h3>
+          <p>Enter the receiver's code.</p>
+          <div class="code-in" id="gCodeIn">
+            <input maxlength="1" inputmode="text" autocomplete="off"><input maxlength="1"><input maxlength="1"><input maxlength="1"><input maxlength="1"><input maxlength="1">
+          </div>
+          <button class="btn primary wide" id="gConnect"><i data-i="globe"></i>Connect</button>
+          <div class="g-state" id="gSendState"><span class="dot"></span>Not Connected</div>
+          <div class="g-drop" id="gDrop" hidden>
+            <i data-i="upload"></i><b>Drop Files Or Tap To Choose</b><small id="gPeerName"></small>
+            <input type="file" id="gFileIn" multiple hidden>
+          </div>
+        </div>
+      </div>
+      <div class="card"><div class="card-h row"><h3>Global Transfers</h3></div><div id="gList" class="tlist"><div class="empty-s">Nothing sent globally yet.</div></div></div>
+    </section>
+
+    <!-- ================= TRANSFERS ================= -->
+    <section class="view" id="v-transfers">
+      <div class="view-h row"><div><h2>Transfers</h2><p>Live speed, progress and time left for every file.</p></div>
+        <div class="seg" id="tFilter"><button class="on" data-f="all">All</button><button data-f="in">Incoming</button><button data-f="out">Outgoing</button></div></div>
+      <div class="speed-strip card">
+        <div class="ss-big"><b id="ssSpeed">0 B/s</b><span>Current Speed</span></div>
+        <canvas id="speedChart"></canvas>
+        <div class="ss-side"><div><b id="ssActive">0</b><span>Active</span></div><div><b id="ssDone">0</b><span>Completed</span></div></div>
+      </div>
+      <div id="tList" class="tlist big"></div>
+    </section>
+
+    <!-- ================= CHAT ================= -->
+    <section class="view" id="v-chat">
+      <div class="view-h"><h2>Clipboard &amp; Chat</h2><p>Send text, links, OTPs and notes instantly. Tap any message to copy.</p></div>
+      <div class="chat card">
+        <div id="chatList" class="chat-list"><div class="empty-s">Messages and copied text will appear here.</div></div>
+        <form class="chat-in" id="chatForm">
+          <select id="chatTo" class="only-desktop"></select>
+          <button type="button" class="mini" id="chatPaste" title="Paste Clipboard"><i data-i="clip"></i></button>
+          <input id="chatText" placeholder="Type or paste text, a link, a code…" autocomplete="off">
+          <button class="btn primary" type="submit"><i data-i="send"></i></button>
+        </form>
+      </div>
+    </section>
+
+    <!-- ================= HISTORY ================= -->
+    <section class="view" id="v-history">
+      <div class="view-h row"><div><h2>History</h2><p>Every file you've sent and received.</p></div>
+        <div class="row-btns"><input class="search" id="hSearch" placeholder="Search Files…"><button class="btn ghost" id="hClear"><i data-i="trash"></i>Clear</button></div></div>
+      <div id="hList" class="hlist card"></div>
+    </section>
+
+    <!-- ================= SETTINGS ================= -->
+    <section class="view" id="v-settings">
+      <div class="view-h"><h2>Settings</h2><p>Make FILEJET yours.</p></div>
+      <div class="set-grid">
+        <div class="card set">
+          <h3>This Device</h3>
+          <label class="field"><span>Device Name</span><input id="sName" maxlength="40"></label>
+          <label class="field only-desktop"><span>Save Received Files To</span><div class="pathrow"><input id="sDir" readonly><button class="btn" id="sDirBtn">Change</button><button class="btn ghost" id="sDirOpen">Open</button></div></label>
+          <label class="field only-client"><span>Saved Location</span><input id="sDirC" readonly value="Documents / FILEJET"></label>
+          <label class="field only-desktop"><span>Port</span><input id="sPort" inputmode="numeric"><small>Applies after restart.</small></label>
+        </div>
+        <div class="card set">
+          <h3>Experience</h3>
+          <div class="tg"><span><b>Sound Effects</b><small>Pops, chimes and swooshes</small></span><button class="switch" data-set="sounds"></button></div>
+          <div class="tg only-desktop"><span><b>Notifications</b><small>Alert when files arrive</small></span><button class="switch" data-set="notify"></button></div>
+          <div class="tg only-desktop"><span><b>Show File After Receiving</b><small>Open the folder automatically</small></span><button class="switch" data-set="openOnReceive"></button></div>
+          <div class="tg only-desktop"><span><b>Start With Windows</b><small>Always ready to receive</small></span><button class="switch" data-set="startWithWindows"></button></div>
+          <div class="tg only-desktop"><span><b>Keep Running In Tray</b><small>Closing hides to the tray</small></span><button class="switch" data-set="closeToTray"></button></div>
+          <div class="tg only-client"><span><b>Auto-Save Incoming Files</b><small>Download files your PC sends</small></span><button class="switch" data-set="autoSave"></button></div>
+        </div>
+        <div class="card set only-desktop">
+          <h3>Security</h3>
+          <div class="tg"><span><b>Connection PIN</b><small>Required for IP connections</small></span><b class="pin sm" id="sPin">------</b><button class="btn ghost" id="sPinNew">New PIN</button></div>
+          <div class="trusted"><span class="lbl">Trusted Devices</span><div id="sTrusted" class="chips"></div></div>
+        </div>
+        <div class="card set about">
+          <img src="glyph-mono.svg" alt="" class="about-mark">
+          <div><h3>FILEJET <span id="aboutVer"></span></h3><p>Send any file, anywhere. Fast file sharing between phones and PCs — on Wi-Fi or across the world.</p>
+          <a class="made-link" data-url="https://www.linkedin.com/company/nexorallc-official">Made by <b>NEXORA LLC</b></a> · <a class="made-link" data-url="https://www.nexorallc.co">nexorallc.co</a></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ============ CLIENT BOTTOM NAV ============ -->
+<nav id="tabbar" class="only-client">
+  <a class="tab on" data-go="home"><i data-i="send"></i><span>Send</span></a>
+  <a class="tab" data-go="transfers"><i data-i="bolt"></i><span>Transfers</span><b class="badge hot" id="badgeTransfersC"></b></a>
+  <a class="tab" data-go="global"><i data-i="globe"></i><span>Global</span></a>
+  <a class="tab" data-go="chat"><i data-i="chat"></i><span>Chat</span><b class="badge hot" id="badgeChatC"></b></a>
+  <a class="tab" data-go="settings"><i data-i="gear"></i><span>Settings</span></a>
+</nav>
+
+<!-- ============ OVERLAYS ============ -->
+<div id="scanner" class="overlay" hidden>
+  <video id="scanVideo" playsinline muted></video>
+  <div class="scan-ui">
+    <div class="scan-top"><b>Scan Pairing Code</b><button class="mini light" id="scanClose"><i data-i="x"></i></button></div>
+    <div class="scan-box"><span class="c1"></span><span class="c2"></span><span class="c3"></span><span class="c4"></span><i class="laser"></i></div>
+    <p>Open FILEJET on your PC and point at the QR code</p>
+  </div>
+</div>
+
+<div id="radar" class="overlay sheet-bg" hidden>
+  <div class="sheet radar-sheet">
+    <div class="sheet-h"><b>Radar</b><button class="mini" data-close><i data-i="x"></i></button></div>
+    <div class="radar-dish"><div class="sweep"></div><span class="r r1"></span><span class="r r2"></span><span class="r r3"></span><div class="me"><i data-i="phone"></i></div><div id="radarBlips"></div></div>
+    <p class="muted center" id="radarText">Scanning your Wi-Fi for FILEJET PCs…</p>
+    <div id="radarList" class="dlist"></div>
+  </div>
+</div>
+
+<div id="modal" class="overlay sheet-bg" hidden><div class="sheet" id="modalBody"></div></div>
+<div id="toasts"></div>
+<canvas id="confetti"></canvas>
+<input type="file" id="fileIn" multiple hidden>
+<input type="file" id="mediaIn" multiple accept="image/*,video/*" hidden>
+
+<script src="vendor/qrcode.js"></script>
+<script src="vendor/jsQR.js"></script>
+<script src="vendor/peerjs.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

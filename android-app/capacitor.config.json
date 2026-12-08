@@ -1,0 +1,7 @@
+{
+  "appId": "co.nexorallc.filejet",
+  "appName": "FILEJET",
+  "webDir": "www",
+  "server": { "androidScheme": "http", "cleartext": true },
+  "android": { "allowMixedContent": true, "backgroundColor": "#F3F6FC" }
+}

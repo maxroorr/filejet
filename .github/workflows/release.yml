@@ -1,0 +1,67 @@
+name: Build & Release FILEJET
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults: { run: { working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - run: npm ci
+      - run: npx electron-builder --win --x64 --publish never
+      - run: Compress-Archive -Path dist/win-unpacked/* -DestinationPath dist/FILEJET-Windows-Portable.zip
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            desktop/dist/FILEJET-Setup.exe
+            desktop/dist/FILEJET-Windows-Portable.zip
+  android:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: android-app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - run: npm ci
+      - run: rm -rf www && cp -r ../desktop/ui www && npx cap sync android
+      - name: Build and sign APK
+        working-directory: android-app/android
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          echo "$KS_B64" | base64 -d > filejet.jks
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          BT=$ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)
+          $BT/zipalign -f 4 app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+          $BT/apksigner sign --ks filejet.jks --ks-pass env:KS_PASS --out ../FILEJET-Android.apk aligned.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: android-app/FILEJET-Android.apk }
+  release:
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.0' }}
+          name: FILEJET ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.0' }}
+          make_latest: true
+          body: |
+            **FILEJET — Send Any File, Anywhere.** Made by NEXORA LLC.
+            - **Windows:** `FILEJET-Setup-*.exe` (installer) or `FILEJET-Windows-Portable.zip`
+            - **Android:** `FILEJET-Android.apk`
+            Website: https://filejet.nexorallc.co
+          files: out/*

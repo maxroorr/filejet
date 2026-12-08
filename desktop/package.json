@@ -1,0 +1,78 @@
+{
+  "name": "filejet",
+  "version": "1.0.0",
+  "description": "FILEJET \u2014 Send any file, anywhere. Fast phone-to-PC and PC-to-PC file sharing.",
+  "main": "app/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --x64"
+  },
+  "author": "NEXORA LLC",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8",
+    "@fontsource/manrope": "^5.3.2",
+    "@fontsource/unbounded": "^5.3.1",
+    "jsqr": "^1.4.0",
+    "peerjs": "1.5",
+    "png-to-ico": "^3.0.2",
+    "qrcode-generator": "^2.0.4",
+    "resedit": "^3.1.1",
+    "three": "^0.170.0"
+  },
+  "productName": "FILEJET",
+  "homepage": "https://www.nexorallc.co",
+  "build": {
+    "appId": "co.nexorallc.filejet",
+    "productName": "FILEJET",
+    "copyright": "\u00a9 2026 NEXORA LLC",
+    "files": [
+      "app/**",
+      "ui/**",
+      "build/icon.png",
+      "build/tray.png",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "afterPack": "tools/afterpack.js",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "FILEJET",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "artifactName": "FILEJET-Setup.exe",
+      "include": "build/installer.nsh",
+      "runAfterFinish": true,
+      "installerSidebar": "build/sidebar.bmp",
+      "uninstallerSidebar": "build/sidebar.bmp"
+    },
+    "portable": {
+      "artifactName": "FILEJET-Portable-${version}.exe"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/maxroorr/filejet"
+  }
+}

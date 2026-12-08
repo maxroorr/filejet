@@ -1,0 +1,55 @@
+import { chromium } from 'playwright';
+import { createRequire } from 'module';
+import fs from 'fs'; import path from 'path'; import crypto from 'crypto';
+const require = createRequire(import.meta.url);
+const { BeamServer } = require('../app/server.js');
+const saveDir = '/tmp/bt/recv'; fs.rmSync('/tmp/bt', { recursive: true, force: true }); fs.mkdirSync(saveDir, { recursive: true });
+const settings = { id: 'pc1', deviceName: 'Test PC', saveDir, pin: '123456', trusted: {} };
+const srv = new BeamServer({ uiDir: path.resolve('ui'), settings, version: '1.0.0' });
+const port = await srv.start(47800);
+const events = []; srv.on('received', t => events.push(t));
+// big random file
+const big = '/tmp/bt/big.bin'; const buf = crypto.randomBytes(37 * 1024 * 1024 + 123); fs.writeFileSync(big, buf);
+const sha = b => crypto.createHash('sha256').update(b).digest('hex');
+const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const ctx = await b.newContext({ viewport: { width: 412, height: 900 }, deviceScaleFactor: 2, acceptDownloads: true });
+const p = await ctx.newPage();
+p.on('pageerror', e => console.log('PAGEERR', e.message));
+p.on('console', m => { if (m.type() === 'error') console.log('CONSOLE', m.text()); });
+await p.goto(`http://127.0.0.1:${port}/#k=123456&n=Test%20PC`);
+await p.waitForSelector('#cConnected:not([hidden])', { timeout: 15000 });
+console.log('connected; devices:', srv.deviceList().map(d => d.name + '/' + d.platform));
+const t0 = Date.now();
+await p.setInputFiles('#fileIn', [big]);
+for (let i = 0; i < 120 && !events.length; i++) await p.waitForTimeout(250);
+const got = events[0];
+console.log('received', got && got.name, 'in', Date.now() - t0, 'ms; hash ok =', got && sha(fs.readFileSync(got.path)) === sha(buf));
+// PC -> phone offer
+fs.writeFileSync('/tmp/bt/hello.txt', 'Hello from FILEJET PC');
+const dl = p.waitForEvent('download', { timeout: 15000 });
+srv.offer(srv.deviceList()[0].id, [{ name: 'hello.txt', size: 21, path: '/tmp/bt/hello.txt' }]);
+const d = await dl; const dp = await d.path(); console.log('phone downloaded:', d.suggestedFilename(), fs.readFileSync(dp, 'utf8'));
+// text both ways
+srv.on('message', m => console.log('PC got text:', m.text));
+srv.sendText(srv.deviceList()[0].id, 'OTP 4821');
+await p.waitForTimeout(1500);
+console.log('phone chat:', await p.$$eval('#chatList .msg', els => els.map(e => e.textContent)));
+await p.evaluate(() => document.querySelector('#chatText').value = 'Hi PC');
+await p.click('#tabbar [data-go=chat]'); await p.waitForTimeout(500);
+await p.evaluate(() => { document.querySelector('#chatText').value = 'Hi PC'; document.querySelector('#chatForm').requestSubmit(); });
+await p.waitForTimeout(800);
+await p.click('#tabbar [data-go=transfers]'); await p.waitForTimeout(800);
+await p.screenshot({ path: '/tmp/bt/phone-transfers.png' });
+await p.click('#tabbar [data-go=home]'); await p.waitForTimeout(1500);
+await p.screenshot({ path: '/tmp/bt/phone-home.png' });
+// --- PC restart: phone must still receive new files ---
+srv.stop(); await new Promise(r => setTimeout(r, 500));
+const srv2 = new BeamServer({ uiDir: path.resolve('ui'), settings, version: '1.0.0' });
+await srv2.start(47800);
+await p.waitForTimeout(9000);
+const dl2 = p.waitForEvent('download', { timeout: 30000 });
+fs.writeFileSync('/tmp/bt/after.txt', 'after restart');
+const dev = srv2.deviceList()[0]; console.log('reconnected device:', dev && dev.name);
+srv2.offer(dev ? dev.id : '*', [{ name: 'after.txt', size: 13, path: '/tmp/bt/after.txt' }]);
+const d2 = await dl2; console.log('after restart phone got:', fs.readFileSync(await d2.path(), 'utf8'));
+await b.close(); srv2.stop(); process.exit(0);
