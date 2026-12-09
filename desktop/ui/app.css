@@ -412,3 +412,27 @@ body.role-client #toasts{left:12px;right:12px;width:auto;bottom:auto;top:calc(70
 
 @media (max-width:1240px){.home-grid{grid-template-columns:minmax(0,1.4fr) minmax(280px,1fr)}.hero h1{font-size:26px}.hero-copy{max-width:50%}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01s!important;transition-duration:.01s!important}}
+
+/* ---------- Screen Share viewer ---------- */
+.sg5{background:var(--ink);border-color:var(--ink);color:#fff}.sg5 svg{background:rgba(255,255,255,.12);color:#fff}.sg5 small{color:rgba(255,255,255,.7)}
+#viewer{background:#05091A;touch-action:none;user-select:none;-webkit-user-select:none}
+#vVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#05091A}
+.v-wait{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:6px;color:#fff;text-align:center;padding:30px}
+.v-wait b{font-family:var(--disp);font-size:19px}.v-wait span{color:rgba(255,255,255,.7);font-weight:600}
+.v-top{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;background:linear-gradient(rgba(5,9,26,.85),rgba(5,9,26,0));color:#fff;transition:opacity .3s}
+.v-name{display:flex;align-items:center;gap:8px;min-width:0}.v-name b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.v-name small{font-weight:700;font-size:11px;padding:3px 8px;border-radius:20px;background:rgba(255,255,255,.14)}
+.v-name small.on{background:var(--jet)}
+.v-btns{display:flex;gap:8px}
+.v-b{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:rgba(255,255,255,.14);color:#fff}
+.v-b.on{background:var(--jet)}.v-b.red{background:var(--danger)}
+.v-b svg{width:19px;height:19px}
+.v-keys{position:absolute;left:0;right:0;bottom:0;display:flex;gap:6px;overflow-x:auto;padding:10px 10px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(rgba(5,9,26,0),rgba(5,9,26,.9))}
+.v-keys button{flex:none;height:38px;padding:0 12px;border-radius:11px;background:rgba(255,255,255,.16);color:#fff;font-weight:800;font-size:13px}
+.v-keys button:active{background:var(--jet)}
+#vInput{position:absolute;left:-1000px;top:0;width:10px;height:10px;opacity:0}
+#viewer.ctl #vVideo{cursor:crosshair}
+#shareBar{position:fixed;top:58px;left:50%;transform:translateX(-50%);z-index:70;display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;border-radius:30px;background:var(--ink);color:#fff;box-shadow:0 14px 30px -10px rgba(11,21,48,.6);animation:toastIn .5s var(--spring)}
+#shareBar b{font-size:13px}
+#shareBar .btn{background:var(--danger);border-color:var(--danger);color:#fff;height:34px}
+.pick-list{display:grid;gap:8px;margin:8px 0 4px}
+.pick-files{background:var(--bg);border-radius:14px;padding:10px 14px;font-weight:700;font-size:13px;color:var(--ink2);max-height:120px;overflow:auto}

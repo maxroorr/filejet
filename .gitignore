@@ -6,3 +6,4 @@ android-app/android/build/
 android-app/android/.gradle/
 android-app/android/app/src/main/assets/public/
 *.jks
+desktop/node_modules

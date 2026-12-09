@@ -1,6 +1,6 @@
 // FILEJET — Desktop main process
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, Notification, Tray, Menu, nativeImage, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Notification, Tray, Menu, nativeImage, clipboard, session, desktopCapturer, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -8,6 +8,8 @@ const os = require('os');
 const http = require('http');
 const dgram = require('dgram');
 const { BeamServer, localIPs, rid, safeName, uniquePath } = require('./server');
+const { InputEngine, comboFor } = require('./input');
+const { execFile } = require('child_process');
 
 const VERSION = app.getVersion();
 const UI_DIR = path.join(__dirname, '..', 'ui');
@@ -36,6 +38,8 @@ const settings = Object.assign({
   openOnReceive: false,
   startWithWindows: false,
   closeToTray: true,
+  contextMenu: true,
+  allowControl: true,
   accent: 'lagoon',
   trusted: {}
 }, readJSON(SETTINGS_FILE, {}));
@@ -114,6 +118,7 @@ async function startServer() {
   server.on('hello', d => send('toast', { kind: 'link', title: 'Device Connected', text: `${d.name} is now linked to this PC.` }));
   server.on('knock', k => { send('knock', k); if (!win.isFocused()) notify('Connection Request', `${k.device.name} wants to connect.`); });
   server.on('knock-cancel', kid => send('knock-cancel', kid));
+  server.on('signal', g => { send('signal', g); if (g.msg && g.msg.type === 'screen-request') { if (!win.isVisible()) win.show(); if (!win.isFocused()) notify('Screen Share Request', `${g.fromName} wants to view your screen.`); } });
   server.on('message', m => { send('message', m); if (!win.isFocused()) notify(`Message From ${m.fromName}`, m.text.slice(0, 120)); });
   server.on('received', t => {
     addHistory({ id: t.id, dir: 'in', name: t.name, size: t.size, peer: t.peer, path: t.path, time: Date.now(), ms: Date.now() - t.started });
@@ -267,6 +272,8 @@ ipcMain.handle('settings:set', (e, patch) => {
   if (patch.pin === 'new') patch.pin = newPin();
   Object.assign(settings, patch);
   if (patch.saveDir) fs.mkdirSync(settings.saveDir, { recursive: true });
+  if ('contextMenu' in patch) setContextMenu(!!patch.contextMenu);
+  if ('allowControl' in patch && !patch.allowControl) { controlOn = false; input.stop(); }
   if ('startWithWindows' in patch) { try { app.setLoginItemSettings({ openAtLogin: !!patch.startWithWindows, args: ['--hidden'] }); } catch {} }
   saveSettings();
   return publicSettings();
@@ -312,6 +319,61 @@ ipcMain.handle('clip:read', () => clipboard.readText());
 ipcMain.handle('history:clear', () => { history = []; writeJSON(HISTORY_FILE, history); return history; });
 ipcMain.handle('ips', () => localIPs());
 
+// ---------------- Screen Share + Remote Control ----------------
+ipcMain.handle('signal:send', (e, { to, msg }) => { server.signalTo(to, msg); return true; });
+const inputLog = process.env.FILEJET_INPUT_LOG; // test hook: on non-Windows, control commands are written here
+const input = new InputEngine({ log: (k, line) => { if (inputLog) fs.appendFileSync(inputLog, line + '\n'); } });
+let controlOn = false;
+function primaryPhysical() {
+  const d = screen.getPrimaryDisplay(); const f = d.scaleFactor || 1;
+  return { x: Math.round(d.bounds.x * f), y: Math.round(d.bounds.y * f), w: Math.round(d.bounds.width * f), h: Math.round(d.bounds.height * f) };
+}
+ipcMain.handle('control:set', (e, on) => { controlOn = !!on && settings.allowControl; if (controlOn) input.start(); else input.stop(); return controlOn; });
+ipcMain.handle('input', (e, m) => {
+  if (!controlOn || !m) return false;
+  const P = primaryPhysical();
+  const clamp = v => Math.min(1, Math.max(0, Number(v) || 0));
+  const at = () => `M ${P.x + Math.round(clamp(m.x) * (P.w - 1))} ${P.y + Math.round(clamp(m.y) * (P.h - 1))}`;
+  switch (m.t) {
+    case 'move': input.write(at()); break;
+    case 'down': input.write(at()); input.write('D ' + (m.b || 'l')); break;
+    case 'up': input.write(at()); input.write('U ' + (m.b || 'l')); break;
+    case 'click': input.write(at()); input.write('D ' + (m.b || 'l')); input.write('U ' + (m.b || 'l')); break;
+    case 'dbl': input.write(at()); for (let i = 0; i < 2; i++) { input.write('D l'); input.write('U l'); } break;
+    case 'wheel': input.write('W ' + Math.max(-1200, Math.min(1200, Math.round(-(Number(m.dy) || 0))))); if (m.dx) input.write('H ' + Math.round(Number(m.dx) || 0)); break;
+    case 'text': if (m.s) input.write('T ' + Buffer.from(String(m.s).slice(0, 2000), 'utf8').toString('base64')); break;
+    case 'key': { const c = comboFor([].concat(m.k || [])); if (c) input.write('K ' + c); break; }
+  }
+  return true;
+});
+
+// ---------------- Explorer right-click: "Send With FILEJET" ----------------
+function setContextMenu(on) {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  const exe = process.execPath;
+  const keys = ['HKCU\\Software\\Classes\\*\\shell\\FILEJET', 'HKCU\\Software\\Classes\\Directory\\shell\\FILEJET'];
+  const run = args => new Promise(r => execFile('reg', args, { windowsHide: true }, () => r()));
+  (async () => {
+    for (const k of keys) {
+      if (on) {
+        await run(['add', k, '/ve', '/d', 'Send With FILEJET', '/f']);
+        await run(['add', k, '/v', 'Icon', '/d', `"${exe}",0`, '/f']);
+        await run(['add', k + '\\command', '/ve', '/d', `"${exe}" --send "%1"`, '/f']);
+      } else await run(['delete', k, '/f']);
+    }
+  })();
+}
+let pendingSend = [], sendTimer = null;
+function queueSendArgs(argv) {
+  const i = argv.indexOf('--send');
+  if (i < 0 || !argv[i + 1]) return;
+  pendingSend.push(argv[i + 1]);
+  clearTimeout(sendTimer);
+  sendTimer = setTimeout(() => { if (win) { win.show(); win.focus(); } if (uiReady && pendingSend.length) send('send-request', pendingSend.splice(0)); }, 600);
+}
+let uiReady = false; // the window pulls anything queued before it was ready
+ipcMain.handle('pending-send', () => { uiReady = true; return pendingSend.splice(0); });
+
 // Global (internet) receive → write straight to disk
 const gfiles = new Map();
 ipcMain.handle('gfile:open', async (e, { name, size, peer, rel }) => {
@@ -346,10 +408,21 @@ ipcMain.handle('gfile:read', async (e, { path: p, offset, length }) => {
 });
 
 // ---------------- boot ----------------
-app.on('second-instance', () => { if (win) { win.show(); win.focus(); } });
+app.on('second-instance', (e, argv) => { if (win) { win.show(); win.focus(); } queueSendArgs(argv); });
 app.on('before-quit', () => { app.isQuitting = true; });
 app.whenReady().then(async () => {
   await startServer().catch(e => dialog.showErrorBox('FILEJET', 'Could Not Start The Transfer Engine: ' + e.message));
+  // Screen Share: capture the primary screen without a picker (the owner approves every request in FILEJET first)
+  try {
+    session.defaultSession.setDisplayMediaRequestHandler((req, cb) => {
+      desktopCapturer.getSources({ types: ['screen'] }).then(src => {
+        const prim = screen.getPrimaryDisplay().id;
+        cb({ video: src.find(s => String(s.display_id) === String(prim)) || src[0] });
+      }).catch(() => cb({}));
+    });
+  } catch (e) { console.error('display media', e); }
+  setContextMenu(settings.contextMenu !== false);
+  queueSendArgs(process.argv);
   createWindow();
   createTray();
   startDiscovery();

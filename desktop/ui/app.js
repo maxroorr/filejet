@@ -44,7 +44,11 @@ const P = {
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>',
   hand: '<path d="M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.4l-3.6-3.6a2 2 0 0 1 2.8-2.8L7 15"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
-  windows: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>'
+  windows: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  monitor: '<rect x="2.5" y="3.5" width="19" height="13" rx="2"/><path d="M8 20.5h8M12 16.5v4"/><path d="m10 8 4 2-4 2z"/>',
+  mouse: '<rect x="6" y="2.5" width="12" height="19" rx="6"/><path d="M12 6.5v3.5"/>',
+  keyboard: '<rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M8 16h8M10 13h4"/>',
+  expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'
 };
 const icon = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24">${P[n] || P.file}</svg>`;
 function paintIcons(root = document) { for (const el of $$('i[data-i]', root)) { const t = document.createElement('template'); t.innerHTML = icon(el.dataset.i); const s = t.content.firstChild; if (el.className) s.classList.add(...el.className.split(' ').filter(Boolean)); el.replaceWith(s); } }
@@ -432,12 +436,14 @@ async function desktopInit() {
   renderPair(); renderDevices(); renderHistory(); renderSettings(); renderTargets();
   beam.on((ch, data) => {
     if (ch === 'transfer') upsertT(data);
-    else if (ch === 'devices') { D.devices = data; renderDevices(); renderTargets(); }
+    else if (ch === 'devices') { D.devices = data; renderDevices(); renderTargets(); pickerRefresh(); }
     else if (ch === 'nearby') { D.nearby = data; renderDevices(); }
     else if (ch === 'history') { D.history = data; renderHistory(); }
     else if (ch === 'message') addMsg({ text: data.text, fromName: data.fromName, time: data.time, key: 'm' + data.seq });
     else if (ch === 'toast') { toast(data.title, data.text, 'ok', 'link'); sfx.link(); }
     else if (ch === 'knock') knockPrompt(data);
+    else if (ch === 'signal') hostSignal(data);
+    else if (ch === 'send-request') sendPicker(data);
     else if (ch === 'knock-cancel') { const k = $('#modalBody [data-kid="' + data + '"]'); if (k) $('#modal').hidden = true; }
     else if (ch === 'win') {}
   });
@@ -485,6 +491,8 @@ async function desktopInit() {
   $('#sDirOpen').onclick = () => beam.invoke('open:savedir');
   $$('.switch[data-set]').forEach(sw => sw.onclick = async () => { const k = sw.dataset.set; D.settings = await beam.invoke('settings:set', { [k]: !D.settings[k] }); sfx.enabled = D.settings.sounds; renderSettings(); sfx.tick(); });
   $('#sTrusted').onclick = async e => { const b = e.target.closest('[data-untrust]'); if (!b) return; const tr = { ...D.settings.trusted }; delete tr[b.dataset.untrust]; D.settings = await beam.invoke('settings:set', { trusted: tr }); renderSettings(); };
+  beam.invoke('pending-send').then(p => { if (p && p.length) sendPicker(p); });
+  $('#shareStop').onclick = () => { for (const id of [...SS.sessions.keys()]) endShare(id, true); };
   $('#nearbyList').onclick = async e => {
     const b = e.target.closest('[data-knock]'); if (!b) return;
     const n = D.nearby.find(x => x.id === b.dataset.knock); if (!n) return;
@@ -664,6 +672,7 @@ async function pollLoop(gen) {
       fails = 0;
       for (const m of r.messages) addMsg({ text: m.text, fromName: m.fromName, time: m.time, key: 'm' + m.seq });
       for (const o of r.offers) receiveOffer(o);
+      for (const g of (r.signals || [])) clientSignal(g);
       if (r.boot && r.boot !== C.conn.boot) { C.conn.boot = r.boot; C.seq = 0; api('/api/hello', { name: C.name, platform: platformName() }).catch(() => {}); continue; } // PC restarted
       C.seq = Math.max(C.seq, r.seq || 0); LS.set('seq.' + C.conn.id + '.' + C.conn.boot, C.seq);
     } catch (e) {
@@ -898,6 +907,9 @@ function clientInit() {
   $('#cSendMedia').onclick = () => $('#mediaIn').click();
   for (const id of ['#fileIn', '#mediaIn']) $(id).onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) clientSend(f); };
   $('#cSendText').onclick = () => textSheet(t => clientText(t));
+  $('#cScreen').onclick = () => requestScreen(false);
+  $('#cControl').onclick = () => requestScreen(true);
+  viewerInit();
   $('#chatForm').onsubmit = e => { e.preventDefault(); const t = $('#chatText').value.trim(); if (!t) return; clientText(t); $('#chatText').value = ''; };
   // settings
   $('#sName').value = C.name; $('#sName').onchange = e => { C.name = e.target.value.trim() || C.name; LS.set('name', C.name); if (C.conn) api('/api/hello', { name: C.name, platform: platformName() }).catch(() => {}); };
@@ -918,6 +930,218 @@ async function clientText(t) {
   if (G.out && view === 'global') { G.out.dataChannel.send(JSON.stringify({ t: 'text', text: t })); addMsg({ text: t, me: true }); return; }
   if (!C.conn) return toast('Not Connected', 'Connect to your PC first.', 'err');
   try { await api('/api/text', { text: t }); addMsg({ text: t, me: true, time: Date.now() }); sfx.pop(); } catch (e) { toast('Not Sent', e.message, 'err'); }
+}
+
+
+// =====================================================================
+// SCREEN SHARE + REMOTE CONTROL (WebRTC on your own network, signalled through FILEJET)
+// =====================================================================
+const SS = { sessions: new Map() }; // desktop host: deviceId -> { pc, stream, dc, name, control }
+function shareBanner() {
+  const n = SS.sessions.size, bar = $('#shareBar');
+  if (!bar) return;
+  bar.hidden = !n;
+  if (n) { const names = [...SS.sessions.values()].map(s => s.name); const ctl = [...SS.sessions.values()].some(s => s.control); $('#shareText').textContent = `Sharing Screen With ${names.join(', ')}${ctl ? ' · Remote Control On' : ''}`; }
+}
+function hostSignal(g) {
+  const m = g.msg || {};
+  if (m.type === 'screen-request') return screenPrompt(g);
+  const s = SS.sessions.get(g.from); if (!s) return;
+  if (m.type === 'answer') s.pc.setRemoteDescription(m.sdp).then(tuneSender.bind(null, s.pc)).catch(e => console.warn(e));
+  else if (m.type === 'ice' && m.c) s.pc.addIceCandidate(m.c).catch(() => {});
+  else if (m.type === 'screen-stop') endShare(g.from, false);
+}
+async function tuneSender(pc) { try { const sd = pc.getSenders().find(x => x.track && x.track.kind === 'video'); const p = sd.getParameters(); p.encodings = p.encodings && p.encodings.length ? p.encodings : [{}]; p.encodings[0].maxBitrate = 8000000; p.encodings[0].maxFramerate = 30; p.degradationPreference = 'maintain-resolution'; await sd.setParameters(p); } catch {} }
+function screenPrompt(g) {
+  const wantsCtl = !!(g.msg && g.msg.control) && D.settings.allowControl;
+  sfx.knock();
+  modal(`<div class="knock-art">${icon(wantsCtl ? 'mouse' : 'monitor')}</div><h3 class="c">${esc(g.fromName)} Wants ${wantsCtl ? 'To Control Your PC' : 'To View Your Screen'}</h3>
+    <p class="lead">${wantsCtl ? 'They will see your screen and can use your mouse and keyboard. You can stop at any time.' : 'They will see your screen live. They cannot click or type.'}</p>
+    <div class="acts"><button class="btn" id="sNo">Decline</button>${wantsCtl ? `<button class="btn" id="sView">View Only</button>` : ''}<button class="btn primary" id="sYes">${icon('check')}<span>${wantsCtl ? 'Allow Control' : 'Allow'}</span></button></div>`, {
+    dismiss: false,
+    onMount(b, close) {
+      $('#sNo', b).onclick = () => { close(); beam.invoke('signal:send', { to: g.from, msg: { type: 'screen-denied' } }); };
+      const v = $('#sView', b); if (v) v.onclick = () => { close(); startShare(g.from, g.fromName, false); };
+      $('#sYes', b).onclick = () => { close(); startShare(g.from, g.fromName, wantsCtl); };
+    }
+  });
+}
+async function startShare(devId, name, control) {
+  endShare(devId, false, true);
+  let stream;
+  try { stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 30 } }, audio: false }); }
+  catch (e) { toast('Screen Share Failed', 'Windows did not allow screen capture.', 'err'); beam.invoke('signal:send', { to: devId, msg: { type: 'screen-denied', reason: 'Capture Failed' } }); return; }
+  const pc = new RTCPeerConnection({ iceServers: [] });
+  const s = { pc, stream, name, control, dc: null };
+  SS.sessions.set(devId, s);
+  stream.getTracks().forEach(t => pc.addTrack(t, stream));
+  if (control) {
+    const dc = pc.createDataChannel('control', { ordered: true }); s.dc = dc;
+    dc.onmessage = e => { try { beam.invoke('input', JSON.parse(e.data)); } catch {} };
+    await beam.invoke('control:set', true);
+  }
+  pc.onicecandidate = e => { if (e.candidate) beam.invoke('signal:send', { to: devId, msg: { type: 'ice', c: e.candidate.toJSON() } }); };
+  pc.onconnectionstatechange = () => {
+    const st = pc.connectionState;
+    if (st === 'failed' || st === 'closed') endShare(devId, false);
+    if (st === 'disconnected') setTimeout(() => { if (pc.connectionState !== 'connected') endShare(devId, false); }, 5000);
+  };
+  stream.getVideoTracks()[0].onended = () => endShare(devId, true);
+  await pc.setLocalDescription(await pc.createOffer());
+  beam.invoke('signal:send', { to: devId, msg: { type: 'offer', sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp }, control } });
+  shareBanner(); sfx.link();
+  toast('Screen Sharing Started', `${name} can now see your screen${control ? ' and control it' : ''}.`, 'ok', 'monitor');
+}
+function endShare(devId, tell, quiet) {
+  const s = SS.sessions.get(devId); if (!s) return;
+  SS.sessions.delete(devId);
+  try { s.pc.close(); } catch {}
+  s.stream.getTracks().forEach(t => t.stop());
+  if (tell) beam.invoke('signal:send', { to: devId, msg: { type: 'screen-stop' } });
+  beam.invoke('control:set', [...SS.sessions.values()].some(x => x.control));
+  shareBanner();
+  if (!quiet) toast('Screen Sharing Stopped', `${s.name} is no longer viewing your screen.`, 'info', 'monitor');
+}
+
+// ----- viewer (phone app or any browser) -----
+const V = { pc: null, dc: null, control: false, granted: false, wantCtl: false, pending: [] };
+function viewerShow(on) { $('#viewer').hidden = !on; if (!on) { try { document.fullscreenElement && document.exitFullscreen(); } catch {} } }
+function viewerWait(title, text) { $('#vWait').hidden = false; $('#vWaitTitle').textContent = title; $('#vWaitText').textContent = text; }
+function viewerMode() {
+  const on = V.control && V.granted;
+  $('#viewer').classList.toggle('ctl', on);
+  $('#vCtl').hidden = !V.granted; $('#vCtl').classList.toggle('on', on);
+  $('#vKbd').hidden = !on; $('#vKeys').hidden = !on;
+  const m = $('#vMode'); m.textContent = on ? 'Remote Control' : 'View Only'; m.classList.toggle('on', on);
+}
+async function requestScreen(control) {
+  if (!C.conn) { toast('Not Connected', 'Connect to your PC first.', 'err'); return; }
+  viewerClose(false);
+  V.wantCtl = control; V.control = control; V.granted = false;
+  $('#vName').textContent = C.conn.name; $('#vVideo').srcObject = null;
+  viewerShow(true); viewerMode(); viewerWait('Waiting For Approval', `Tap Allow on ${C.conn.name} to start.`);
+  try { await api('/api/signal', { msg: { type: 'screen-request', control } }); }
+  catch (e) { viewerShow(false); toast('Could Not Ask Your PC', e.message, 'err'); }
+}
+function clientSignal(m) {
+  if (!m || !m.type) return;
+  if (m.type === 'offer') return viewerAnswer(m);
+  if (m.type === 'ice' && m.c) { if (V.pc && V.pc.remoteDescription) V.pc.addIceCandidate(m.c).catch(() => {}); else V.pending.push(m.c); return; }
+  if (m.type === 'screen-denied') { viewerClose(false); toast('Request Declined', m.reason ? m.reason : 'Your PC declined the request.', 'err', 'monitor'); return; }
+  if (m.type === 'screen-stop') { viewerClose(false); toast('Screen Sharing Ended', 'Your PC stopped sharing.', 'info', 'monitor'); }
+}
+async function viewerAnswer(m) {
+  if (V.pc) try { V.pc.close(); } catch {}
+  const pc = V.pc = new RTCPeerConnection({ iceServers: [] });
+  V.granted = !!m.control; V.control = V.granted && V.wantCtl;
+  V.hasVideo = false;
+  pc.ontrack = e => { const v = $('#vVideo'); v.srcObject = e.streams[0] || new MediaStream([e.track]); v.play().catch(() => {}); v.onplaying = () => { V.hasVideo = true; $('#vWait').hidden = true; }; sfx.link(); };
+  pc.ondatachannel = e => { V.dc = e.channel; };
+  pc.onicecandidate = e => { if (e.candidate) api('/api/signal', { msg: { type: 'ice', c: e.candidate.toJSON() } }).catch(() => {}); };
+  pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') { viewerClose(false); toast('Connection Lost', 'Screen sharing stopped.', 'err', 'monitor'); } };
+  await pc.setRemoteDescription(m.sdp);
+  for (const c of V.pending.splice(0)) pc.addIceCandidate(c).catch(() => {});
+  await pc.setLocalDescription(await pc.createAnswer());
+  await api('/api/signal', { msg: { type: 'answer', sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } } });
+  $('#viewer').hidden = false; if (!V.hasVideo) viewerWait('Connecting…', 'Starting the live screen.'); viewerMode();
+}
+function viewerClose(tell) {
+  if (tell && C.conn) api('/api/signal', { msg: { type: 'screen-stop' } }).catch(() => {});
+  if (V.pc) try { V.pc.close(); } catch {}
+  V.pc = null; V.dc = null; V.granted = false; V.pending = [];
+  $('#vVideo').srcObject = null; viewerShow(false);
+}
+function ctlSend(o) { if (V.control && V.granted && V.dc && V.dc.readyState === 'open') V.dc.send(JSON.stringify(o)); }
+function viewerInit() {
+  const v = $('#vVideo'), ov = $('#viewer');
+  $('#vClose').onclick = () => viewerClose(true);
+  $('#vFull').onclick = () => { try { document.fullscreenElement ? document.exitFullscreen() : ov.requestFullscreen(); } catch {} };
+  $('#vCtl').onclick = () => { V.control = !V.control; viewerMode(); sfx.tick(); };
+  $('#vKbd').onclick = () => { const i = $('#vInput'); i.value = ''; i.focus(); };
+  $('#vKeys').onclick = e => { const b = e.target.closest('[data-k]'); if (b) { ctlSend({ t: 'key', k: b.dataset.k.split('+') }); sfx.tick(); } };
+  const inp = $('#vInput');
+  inp.addEventListener('beforeinput', e => {
+    if (e.inputType === 'insertText' && e.data) ctlSend({ t: 'text', s: e.data });
+    else if (e.inputType === 'deleteContentBackward') ctlSend({ t: 'key', k: ['backspace'] });
+    else if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') ctlSend({ t: 'key', k: ['enter'] });
+    else return;
+    e.preventDefault();
+  });
+  inp.addEventListener('keydown', e => { const map = { Enter: 'enter', Backspace: 'backspace', Tab: 'tab', Escape: 'esc', ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Delete: 'del' }; if (map[e.key]) { e.preventDefault(); ctlSend({ t: 'key', k: [map[e.key]] }); } });
+  // map a point on the (letter-boxed) video to 0..1 screen coordinates
+  const norm = (cx, cy) => {
+    const r = v.getBoundingClientRect(), vw = v.videoWidth || 16, vh = v.videoHeight || 9;
+    const s = Math.min(r.width / vw, r.height / vh), w = vw * s, h = vh * s, ox = r.left + (r.width - w) / 2, oy = r.top + (r.height - h) / 2;
+    return { x: (cx - ox) / w, y: (cy - oy) / h, inside: cx >= ox && cx <= ox + w && cy >= oy && cy <= oy + h };
+  };
+  const pts = new Map(); let g = null, lastMove = 0;
+  v.addEventListener('contextmenu', e => e.preventDefault());
+  v.addEventListener('pointerdown', e => {
+    if (!(V.control && V.granted)) return;
+    e.preventDefault(); v.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const p = norm(e.clientX, e.clientY);
+    if (e.pointerType === 'mouse') { ctlSend({ t: 'down', x: p.x, y: p.y, b: e.button === 2 ? 'r' : e.button === 1 ? 'm' : 'l' }); return; }
+    if (pts.size === 2) { if (g && g.lp) clearTimeout(g.lp); g = { scroll: true, y: avgY() , x: avgX() }; return; }
+    g = { sx: e.clientX, sy: e.clientY, p, drag: false, done: false };
+    g.lp = setTimeout(() => { if (g && !g.drag && !g.scroll) { ctlSend({ t: 'click', x: p.x, y: p.y, b: 'r' }); g.done = true; if (navigator.vibrate) navigator.vibrate(30); } }, 550);
+  });
+  const avgY = () => [...pts.values()].reduce((a, b) => a + b.y, 0) / pts.size;
+  const avgX = () => [...pts.values()].reduce((a, b) => a + b.x, 0) / pts.size;
+  v.addEventListener('pointermove', e => {
+    if (!(V.control && V.granted)) return;
+    const p = norm(e.clientX, e.clientY);
+    if (e.pointerType === 'mouse') { const n = performance.now(); if (n - lastMove > 16 && p.inside) { lastMove = n; ctlSend({ t: 'move', x: p.x, y: p.y }); } return; }
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!g) return;
+    if (g.scroll) { const y = avgY(), x = avgX(); const dy = y - g.y, dx = x - g.x; if (Math.abs(dy) > 4 || Math.abs(dx) > 4) { ctlSend({ t: 'wheel', dy: -dy * 6, dx: dx * 6 }); g.y = y; g.x = x; } return; }
+    if (g.done) return;
+    if (!g.drag && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) > 10) { g.drag = true; clearTimeout(g.lp); ctlSend({ t: 'down', x: g.p.x, y: g.p.y }); }
+    if (g.drag) { const n = performance.now(); if (n - lastMove > 16) { lastMove = n; ctlSend({ t: 'move', x: p.x, y: p.y }); } }
+  });
+  const up = e => {
+    if (!(V.control && V.granted)) return;
+    const p = norm(e.clientX, e.clientY);
+    if (e.pointerType === 'mouse') { ctlSend({ t: 'up', x: p.x, y: p.y, b: e.button === 2 ? 'r' : e.button === 1 ? 'm' : 'l' }); return; }
+    pts.delete(e.pointerId);
+    if (!g) return;
+    clearTimeout(g.lp);
+    if (g.scroll) { if (!pts.size) g = null; return; }
+    if (g.drag) ctlSend({ t: 'up', x: p.x, y: p.y });
+    else if (!g.done) ctlSend({ t: 'click', x: g.p.x, y: g.p.y });
+    g = null;
+  };
+  v.addEventListener('pointerup', up); v.addEventListener('pointercancel', up);
+  v.addEventListener('wheel', e => { if (V.control && V.granted) { e.preventDefault(); ctlSend({ t: 'wheel', dy: e.deltaY, dx: e.deltaX }); } }, { passive: false });
+}
+
+// ----- Explorer right-click "Send With FILEJET" (desktop) -----
+let pickerPaths = null;
+function pickerTargets() {
+  const t = targetList();
+  return t.length ? `<p class="muted" style="margin:14px 0 6px;font-weight:700">Send To</p><div class="targets" id="pkT">${t.map(x => `<button class="tgt ${x.key === D.target ? 'on' : ''}" data-t="${esc(x.key)}"><span class="av">${icon(x.ic)}</span>${esc(x.name)}</button>`).join('')}</div>`
+    : `<p class="lead" style="margin-top:14px">Waiting for a phone or PC… Scan the QR on the Send page with your phone and it will appear here.</p>`;
+}
+function pickerRefresh() {
+  const box = $('#pkBox'); if (!box || !pickerPaths) return;
+  box.innerHTML = pickerTargets();
+  const go = $('#pkGo'); if (go) go.disabled = !targetList().length;
+}
+function sendPicker(paths) {
+  if (!paths || !paths.length) return;
+  pickerPaths = paths;
+  const names = paths.map(p => p.split(/[\\/]/).pop());
+  modal(`<div class="sheet-h"><b>Send With FILEJET</b><button class="mini" data-close>${icon('x')}</button></div>
+    <div class="pick-files">${names.map(n => esc(n)).join('<br>')}</div>
+    <div id="pkBox">${pickerTargets()}</div>
+    <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn primary" id="pkGo" ${targetList().length ? '' : 'disabled'}>${icon('send')}<span>Send ${paths.length > 1 ? paths.length + ' Items' : 'Now'}</span></button></div>`, {
+    onMount(b, close) {
+      $('#pkBox', b).onclick = e => { const x = e.target.closest('[data-t]'); if (!x) return; D.target = x.dataset.t; renderTargets(); pickerRefresh(); sfx.tick(); };
+      $('#pkGo', b).onclick = () => { const p = pickerPaths; pickerPaths = null; close(); go('home'); sendPaths(p); };
+      $$('[data-close]', b).forEach(x => x.addEventListener('click', () => { pickerPaths = null; }));
+    }
+  });
 }
 
 // =====================================================================

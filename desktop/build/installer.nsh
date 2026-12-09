@@ -6,4 +6,6 @@
 !macroend
 !macro customUnInstall
   nsExec::Exec 'netsh advfirewall firewall delete rule name="FILEJET"'
+  DeleteRegKey HKCU "Software\Classes\*\shell\FILEJET"
+  DeleteRegKey HKCU "Software\Classes\Directory\shell\FILEJET"
 !macroend

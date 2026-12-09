@@ -57,6 +57,7 @@ class BeamServer extends EventEmitter {
     this.uploads = new Map();   // id -> upload state
     this.outbox = [];           // {id,to,name,size,path,created}
     this.messages = [];         // {seq,from,fromName,to,text,time}
+    this.signals = [];          // WebRTC signalling for Screen Share: {seq,to,msg}
     this.offerSeq = 0;
     this.seq = 0;
     this.waiters = new Set();
@@ -254,10 +255,11 @@ class BeamServer extends EventEmitter {
       const collect = () => {
         const offers = this.outbox.filter(o => o.seq > since && (o.to === devId || o.to === '*')).map(o => ({ id: o.id, seq: o.seq, name: o.name, size: o.size, rel: o.rel }));
         const msgs = this.messages.filter(m => m.seq > since && (m.to === devId || m.to === '*'));
-        return { offers, messages: msgs };
+        const signals = this.signals.filter(g => g.seq > since && g.to === devId).map(g => g.msg);
+        return { offers, messages: msgs, signals };
       };
       let r = collect();
-      if (!r.offers.length && !r.messages.length) {
+      if (!r.offers.length && !r.messages.length && !r.signals.length) {
         await new Promise(res => {
           const w = () => { clearTimeout(t); this.waiters.delete(w); res(); };
           const t = setTimeout(w, 25000);
@@ -267,6 +269,13 @@ class BeamServer extends EventEmitter {
         r = collect();
       }
       return this.json(s, 200, { ok: true, boot: this.boot, seq: this.offerSeq, ...r });
+    }
+
+    if (p === '/api/signal' && q.method === 'POST') {
+      const b = await this.body(q, 256 * 1024);
+      if (!dev) return this.fail(s, 400, 'Unknown Device');
+      this.emit('signal', { from: dev.id, fromName: dev.name, msg: b.msg || {} });
+      return this.json(s, 200, { ok: true });
     }
 
     if (p === '/api/file') {
@@ -329,6 +338,11 @@ class BeamServer extends EventEmitter {
     if (this.outbox.length > 2000) this.outbox.splice(0, this.outbox.length - 2000);
     this.push();
     return out;
+  }
+  signalTo(toId, msg) {
+    this.signals.push({ seq: ++this.offerSeq, to: toId, msg, time: Date.now() });
+    const cut = Date.now() - 120000; this.signals = this.signals.filter(g => g.time > cut).slice(-500);
+    this.push();
   }
   sendText(toId, text) {
     const m = { seq: ++this.offerSeq, from: this.settings.id, fromName: this.settings.deviceName, to: toId, text, time: Date.now() };

@@ -130,6 +130,8 @@
             <button class="sg sg2" id="cSendMedia"><i data-i="image"></i><b>Photos &amp; Videos</b><small>Straight From Gallery</small></button>
             <button class="sg sg3" id="cSendText"><i data-i="chat"></i><b>Text &amp; Links</b><small>Instant Clipboard</small></button>
             <button class="sg sg4" id="cOpenGlobal"><i data-i="globe"></i><b>Global Send</b><small>Send Worldwide</small></button>
+            <button class="sg sg5" id="cScreen"><i data-i="monitor"></i><b>Screen Share</b><small>See Your PC Live</small></button>
+            <button class="sg sg6" id="cControl"><i data-i="mouse"></i><b>Remote Control</b><small>Use Your PC From Here</small></button>
           </div>
           <div class="card">
             <div class="card-h row"><h3>Incoming From PC</h3><span class="muted small" id="cSaveHint"></span></div>
@@ -244,6 +246,8 @@
           <div class="tg only-desktop"><span><b>Show File After Receiving</b><small>Open the folder automatically</small></span><button class="switch" data-set="openOnReceive"></button></div>
           <div class="tg only-desktop"><span><b>Start With Windows</b><small>Always ready to receive</small></span><button class="switch" data-set="startWithWindows"></button></div>
           <div class="tg only-desktop"><span><b>Keep Running In Tray</b><small>Closing hides to the tray</small></span><button class="switch" data-set="closeToTray"></button></div>
+          <div class="tg only-desktop"><span><b>Right-Click Send</b><small>"Send With FILEJET" in File Explorer</small></span><button class="switch" data-set="contextMenu"></button></div>
+          <div class="tg only-desktop"><span><b>Allow Remote Control Requests</b><small>You still approve every session</small></span><button class="switch" data-set="allowControl"></button></div>
           <div class="tg only-client"><span><b>Auto-Save Incoming Files</b><small>Download files your PC sends</small></span><button class="switch" data-set="autoSave"></button></div>
         </div>
         <div class="card set only-desktop">
@@ -288,6 +292,28 @@
     <div id="radarList" class="dlist"></div>
   </div>
 </div>
+
+<div id="viewer" class="overlay" hidden>
+  <video id="vVideo" playsinline autoplay muted></video>
+  <div class="v-wait" id="vWait"><div class="knock-art"><i data-i="monitor"></i></div><b id="vWaitTitle">Waiting For Approval</b><span id="vWaitText">Tap Allow on your PC to start.</span></div>
+  <div class="v-top">
+    <div class="v-name"><span class="dot ok"></span><b id="vName">PC Screen</b><small id="vMode">View Only</small></div>
+    <div class="v-btns">
+      <button class="v-b" id="vCtl" hidden title="Remote Control"><i data-i="mouse"></i></button>
+      <button class="v-b" id="vKbd" hidden title="Keyboard"><i data-i="keyboard"></i></button>
+      <button class="v-b" id="vFull" title="Full Screen"><i data-i="expand"></i></button>
+      <button class="v-b red" id="vClose" title="Stop"><i data-i="x"></i></button>
+    </div>
+  </div>
+  <div class="v-keys" id="vKeys" hidden>
+    <button data-k="esc">Esc</button><button data-k="tab">Tab</button><button data-k="win">Win</button><button data-k="alt+tab">Alt+Tab</button>
+    <button data-k="left">←</button><button data-k="up">↑</button><button data-k="down">↓</button><button data-k="right">→</button>
+    <button data-k="enter">Enter</button><button data-k="backspace">⌫</button><button data-k="ctrl+c">Copy</button><button data-k="ctrl+v">Paste</button>
+    <button data-k="ctrl+z">Undo</button><button data-k="win+d">Desktop</button><button data-k="voldn">Vol −</button><button data-k="volup">Vol +</button><button data-k="play">Play</button>
+  </div>
+  <input id="vInput" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Type On PC">
+</div>
+<div id="shareBar" hidden><span class="dot ok"></span><b id="shareText">Sharing Screen</b><button class="btn small" id="shareStop">Stop Sharing</button></div>
 
 <div id="modal" class="overlay sheet-bg" hidden><div class="sheet" id="modalBody"></div></div>
 <div id="toasts"></div>
