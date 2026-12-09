@@ -40,7 +40,16 @@ Also included: **Phone To Phone** with a QR code · **Clipboard & Chat** for lin
 
 <img src="docs/readme/steps.png" width="100%" alt="1. Install on your PC. 2. Scan the QR. 3. Send anything.">
 
-## What's New In 1.3
+## What's New In 1.4
+
+▶ **[Watch the full tutorial](https://filejet.nexorallc.co/assets/filejet-tutorial.mp4)** (67 seconds): Phone To PC, PC To Phone, PC To PC and Phone To Phone.
+
+| | |
+|---|---|
+| **A Full Redesign** | A calmer, cleaner look on Windows and Android. Pairing, transfers and Phone To Phone now use a boarding-pass style, with clear sections on the phone home screen. |
+| **Better On Small Phones** | Layouts fit 360 px screens, and notifications now appear above the tab bar instead of covering the top of the screen. |
+
+## In 1.3
 
 | | |
 |---|---|
