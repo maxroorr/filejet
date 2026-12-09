@@ -421,7 +421,7 @@ const P2P = {
     G.ensure();
     if (mode === 'recv') { this.drawCode(G.code); this.mirror($('#gRecvState')); }
   },
-  hide() { this.open = false; $('#p2p').hidden = true; if (this.mode === 'send' && G.out) { try { G.out.close(); } catch {} } this.mode = null; },
+  hide() { this.open = false; this.linked = null; $('#p2p').hidden = true; statusPill(); if (this.mode === 'send' && G.out) { try { G.out.close(); } catch {} } this.mode = null; },
   drawCode(code) { if (!code) return; $('#p2pCode').textContent = code; drawQR($('#p2pQR'), this.url(code)); },
   mirror(el) { if (!el) return; const s = $('#p2pState'); s.className = el.className; s.innerHTML = el.innerHTML; },
   sendTo(code) {
@@ -443,6 +443,7 @@ const P2P = {
   }
 };
 G.ls.push((ev, a, b) => {
+  if (ev === 'link' || ev === 'unlink') setTimeout(statusPill, 0);
   if (ev === 'code' && $('#gQR')) drawQR($('#gQR'), P2P.url(a));
   if (ev === 'code' && P2P.open && P2P.mode === 'recv') P2P.drawCode(a);
   if (ev === 'state' && P2P.open && !P2P.linked) { if ((P2P.mode === 'recv' && a === '#gRecvState') || (P2P.mode === 'send' && a === '#gSendState')) P2P.mirror($(a)); }
@@ -513,6 +514,7 @@ const UPD = {
     sw.onclick = () => { this.auto = !this.auto; paint(); sfx.tick(); if (this.auto) this.check(false); };
     $('#updBtn').onclick = () => { const a = $('#updBtn').dataset.act; if (a === 'install') this.install(); else if (a === 'download') this.download(); else if (a === 'site') openUrl('https://filejet.nexorallc.co/download.html'); else this.check(true); };
     if (isNative) { try { this.cur = (await Cap.Plugins.App.getInfo()).version; } catch {} }
+    if (this.cur && !isDesktop) $('#aboutVer').textContent = 'v' + this.cur;
     this.ui('FILEJET ' + (this.cur || ''), 'Checking for updates…', 'Check Now', 'busy');
     setTimeout(() => this.check(false), 6000);
     setInterval(() => this.check(false), 6 * 3600e3);
@@ -836,12 +838,24 @@ async function clientConnect(host, port, key, name) {
   pollLoop(++C.polling);
   return conn;
 }
-function clientDisconnect() { C.conn = null; C.alive = false; C.polling++; setClientUI(); }
+function clientBye(conn = C.conn) {
+  if (!conn) return;
+  const u = `${base(conn)}/api/bye?k=${encodeURIComponent(conn.key || '')}&dev=${encodeURIComponent(C.id)}`;
+  try { if (navigator.sendBeacon && navigator.sendBeacon(u)) return; } catch {}
+  fetch(u, { method: 'POST', keepalive: true }).catch(() => {});
+}
+function clientDisconnect() { clientBye(); C.conn = null; C.alive = false; C.polling++; setClientUI(); }
+addEventListener('pagehide', () => clientBye());
+function statusPill() {
+  const pill = $('#abStatus'); if (!pill) return;
+  const on = !!C.conn, p2p = typeof P2P !== 'undefined' && P2P.linked;
+  pill.classList.toggle('ok', (on && C.alive) || !!p2p);
+  pill.querySelector('.t').textContent = on ? (C.alive ? C.conn.name : 'Reconnecting…') : p2p ? 'Linked With ' + p2p : 'Not Connected';
+}
 function setClientUI() {
   const on = !!C.conn;
   $('#cDisconnected').hidden = on; $('#cConnected').hidden = !on;
-  const pill = $('#abStatus'); pill.classList.toggle('ok', on && C.alive);
-  pill.querySelector('.t').textContent = on ? (C.alive ? C.conn.name : 'Reconnecting…') : 'Not Connected';
+  statusPill();
   if (on) { $('#cHostName').textContent = C.conn.name; $('#cHostAddr').textContent = `${C.conn.host}:${C.conn.port}`; }
   $('#cRecentName').textContent = C.recent ? C.recent.name : 'No Recent PC';
   $('#cSaveHint').textContent = isNative ? 'Saved To ' + (saveBase ? saveBase.label : 'Documents/FILEJET') : '';
@@ -1103,13 +1117,11 @@ function clientInit() {
   $('#sName').value = C.name; $('#sName').onchange = e => { C.name = e.target.value.trim() || C.name; LS.set('name', C.name); if (C.conn) api('/api/hello', { name: C.name, platform: platformName() }).catch(() => {}); };
   const sw = { sounds: () => sfx.enabled, autoSave: () => C.autoSave };
   $$('.switch[data-set]').forEach(s => { const k = s.dataset.set; if (!sw[k]) return; s.classList.toggle('on', sw[k]()); s.onclick = () => { if (k === 'sounds') { sfx.enabled = !sfx.enabled; LS.set('sounds', sfx.enabled); } else { C.autoSave = !C.autoSave; LS.set('autoSave', C.autoSave); if (C.autoSave && waitingOffers.length) { offerQueue.push(...waitingOffers.splice(0)); pumpOffers(); } } s.classList.toggle('on', sw[k]()); sfx.tick(); }; });
-  $('#aboutVer').textContent = 'v1.0.1';
   if (!isNative) $('#sDirC').value = 'Your Browser\'s Downloads Folder';
   setClientUI();
-  // auto-connect: opened from the PC's QR in a browser, or last PC
+  // connect only when the page was opened from the PC's QR; otherwise the user picks (Scan, Radar, IP or Recent)
   const p = !isNative && location.protocol.startsWith('http') && location.hash.includes('k=') ? parsePair(location.href) : null;
   if (p) { history.replaceState(null, '', location.pathname); connectFromPair(p); }
-  else if (C.recent) clientConnect(C.recent.host, C.recent.port, C.recent.key, C.recent.name).catch(() => {});
   if (isNative) (FS.requestPermissions ? FS.requestPermissions().catch(() => {}) : Promise.resolve()).then(() => ensureSaveDir().catch(() => {}));
   // Android back button
   if (isNative && Cap.Plugins.App) Cap.Plugins.App.addListener('backButton', () => { if (!$('#scanner').hidden) closeScanner(); else if (!$('#modal').hidden) $('#modal').hidden = true; else if (!$('#radar').hidden) $('#radar').hidden = true; else if (view !== 'home') go('home'); else Cap.Plugins.App.minimizeApp && Cap.Plugins.App.minimizeApp(); });

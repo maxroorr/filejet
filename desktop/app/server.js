@@ -79,12 +79,17 @@ class BeamServer extends EventEmitter {
         srv.once('error', err => {
           if (err.code === 'EADDRINUSE' && left > 0) tryPort(p + 1, left - 1); else reject(err);
         });
-        srv.listen(p, '0.0.0.0', () => { this.server = srv; this.port = p; resolve(p); });
+        srv.listen(p, '0.0.0.0', () => { this.server = srv; this.port = p; this.startSweep(); resolve(p); });
       };
       tryPort(port, 12);
     });
   }
-  stop() { try { this.server && (this.server.close(), this.server.closeAllConnections()); } catch {} for (const w of this.waiters) w(); }
+  startSweep() {
+    clearInterval(this.sweep); this.lastOnline = '';
+    this.sweep = setInterval(() => { const on = this.deviceList().filter(d => d.online).map(d => d.id).sort().join(','); if (on !== this.lastOnline) { this.lastOnline = on; this.emit('devices', this.deviceList()); } }, 5000);
+    if (this.sweep.unref) this.sweep.unref();
+  }
+  stop() { clearInterval(this.sweep); try { this.server && (this.server.close(), this.server.closeAllConnections()); } catch {} for (const w of this.waiters) w(); }
 
   // ---------- helpers ----------
   cors(s) {
@@ -117,13 +122,15 @@ class BeamServer extends EventEmitter {
     const ip = (q.socket.remoteAddress || '').replace('::ffff:', '');
     if (!d) { d = { id, name: 'Device', platform: 'unknown', ip, lastSeen: 0 }; this.devices.set(id, d); }
     const fresh = Date.now() - d.lastSeen > 30000;
-    Object.assign(d, extra || {}, { ip, lastSeen: Date.now() });
+    const wasLeft = d.left;
+    Object.assign(d, extra || {}, { ip, lastSeen: Date.now(), left: false });
+    if (wasLeft && !fresh && !extra) this.emit('devices', this.deviceList());
     if (fresh || extra) this.emit('devices', this.deviceList());
     return d;
   }
   deviceList() {
     const now = Date.now();
-    return [...this.devices.values()].map(d => ({ ...d, online: now - d.lastSeen < 40000 }));
+    return [...this.devices.values()].map(d => ({ ...d, online: !d.left && now - d.lastSeen < 40000 }));
   }
   push(evt) { // wake long-polls
     this.seq++;
@@ -168,6 +175,13 @@ class BeamServer extends EventEmitter {
       const d = this.touch(q, u, { name: String(b.name || 'Device').slice(0, 60), platform: String(b.platform || 'unknown').slice(0, 20) });
       this.emit('hello', d);
       return this.json(s, 200, { ok: true, boot: this.boot, host: { id: this.settings.id, name: this.settings.deviceName, platform: 'windows', version: this.version } });
+    }
+
+    if (p === '/api/bye' && q.method === 'POST') {
+      const id = q.headers['x-beam-dev'] || u.searchParams.get('dev');
+      const d = id && this.devices.get(id);
+      if (d) { d.left = true; this.emit('devices', this.deviceList()); }
+      return this.json(s, 200, { ok: true });
     }
 
     const dev = this.touch(q, u);
