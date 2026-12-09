@@ -110,6 +110,14 @@
           <canvas id="hero3dc"></canvas>
           <div class="c-hero-copy"><h1>Send Any File,<br><em>Anywhere.</em></h1></div>
         </div>
+        <div class="p2p-card">
+          <div class="p2p-h"><b>Phone To Phone</b><small>Any two phones, no cables</small></div>
+          <div class="p2p-btns">
+            <button class="p2p-b p-send" id="pSend"><span class="pb-ico"><i data-i="scan"></i></span><b>Send</b><small>Scan Their QR</small></button>
+            <button class="p2p-b p-recv" id="pRecv"><span class="pb-ico"><i data-i="qr"></i></span><b>Receive</b><small>Show My QR</small></button>
+          </div>
+        </div>
+        <div class="c-sub">Or Connect To Your PC</div>
         <div id="cDisconnected">
           <button class="big-cta" id="cScan"><span class="bc-ico"><i data-i="scan"></i></span><span><b>Scan QR Code</b><small>Point at the code on your PC</small></span><i data-i="chev" class="chev"></i></button>
           <div class="cta-grid">
@@ -175,6 +183,7 @@
           <h3>Receive</h3>
           <p>Share this code with the sender.</p>
           <div class="g-code" id="gMyCode">······</div>
+          <canvas id="gQR" class="g-qr" aria-label="QR code for this receive code"></canvas>
           <div class="g-state" id="gRecvState"><span class="dot"></span>Starting…</div>
           <div class="row-btns"><button class="btn" id="gCopy"><i data-i="copy"></i>Copy Code</button><button class="btn ghost" id="gNew"><i data-i="refresh"></i>New Code</button></div>
         </div>
@@ -275,12 +284,31 @@
 </nav>
 
 <!-- ============ OVERLAYS ============ -->
+<div id="p2p" class="overlay" hidden>
+  <div class="p2p-panel">
+    <div class="p2p-top"><b id="p2pTitle">Receive</b><button class="mini" id="p2pClose" aria-label="Close"><i data-i="x"></i></button></div>
+    <div id="p2pRecv">
+      <div class="p2p-qr"><canvas id="p2pQR"></canvas><span class="p2p-qr-mark"><img src="glyph.svg" alt=""></span></div>
+      <div class="p2p-code" id="p2pCode">······</div>
+      <p class="p2p-tip">On the other phone, open FILEJET and tap <b>Send</b>.</p>
+    </div>
+    <div id="p2pSend" hidden>
+      <div class="p2p-peer"><span class="p2p-ava"><i data-i="phone"></i></span><div><b id="p2pPeer">Connecting…</b><small id="p2pPeerSub">Phone To Phone</small></div></div>
+      <div class="p2p-acts"><button class="btn primary p2p-big" id="p2pFiles"><i data-i="file"></i><span>Choose Files</span></button><button class="btn p2p-big" id="p2pMedia"><i data-i="image"></i><span>Photos &amp; Videos</span></button></div>
+    </div>
+    <div class="g-state" id="p2pState"><span class="dot"></span>Starting…</div>
+    <div id="p2pList" class="tlist"></div>
+    <input type="file" id="p2pIn" multiple hidden><input type="file" id="p2pMediaIn" accept="image/*,video/*" multiple hidden>
+  </div>
+</div>
+
 <div id="scanner" class="overlay" hidden>
   <video id="scanVideo" playsinline muted></video>
   <div class="scan-ui">
-    <div class="scan-top"><b>Scan Pairing Code</b><button class="mini light" id="scanClose"><i data-i="x"></i></button></div>
+    <div class="scan-top"><b id="scanTitle">Scan QR Code</b><button class="mini light" id="scanClose"><i data-i="x"></i></button></div>
     <div class="scan-box"><span class="c1"></span><span class="c2"></span><span class="c3"></span><span class="c4"></span><i class="laser"></i></div>
-    <p>Open FILEJET on your PC and point at the QR code</p>
+    <p id="scanHint">Point at the QR code on your PC or on the other phone</p>
+    <button class="btn scan-code" id="scanType"><i data-i="ip"></i><span>Type Code Instead</span></button>
   </div>
 </div>
 

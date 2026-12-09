@@ -166,6 +166,7 @@ function renderT() {
   if (isDesktop) morph($('#miniList'), all.slice(0, 4), 'No transfers yet — drop files above to send them.');
   const g = all.filter(t => t.global);
   morph($('#gList'), g.slice(0, 50), 'Nothing sent globally yet.');
+  P2P.render();
   if (!isDesktop) morph($('#cIncoming'), all.filter(t => t.dir === 'in').slice(0, 30), 'Files your PC sends will land here automatically.');
   const active = all.filter(t => t.state === 'active');
   const speed = active.reduce((s, t) => s + (t.speed || 0), 0);
@@ -271,7 +272,9 @@ const G = {
   alpha: 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789',
   newCode() { this.code = Array.from(crypto.getRandomValues(new Uint8Array(6)), b => this.alpha[b % 32]).join(''); LS.set('gcode', this.code); },
   ensure() { if (!this.started) this.start(); },
-  state(el, cls, text) { const s = $(el); s.className = 'g-state ' + cls; s.innerHTML = `<span class="dot"></span>${esc(text)}`; },
+  ls: [],
+  emit(...a) { this.ls.forEach(f => { try { f(...a); } catch (e) { console.warn(e); } }); },
+  state(el, cls, text) { const s = $(el); s.className = 'g-state ' + cls; s.innerHTML = `<span class="dot"></span>${esc(text)}`; this.emit('state', el, cls, text); },
   start() {
     if (!window.Peer) { this.state('#gRecvState', 'bad', 'Global Engine Unavailable'); return; }
     this.started = true;
@@ -279,7 +282,8 @@ const G = {
     $('#gMyCode').textContent = this.code;
     this.state('#gRecvState', 'wait', 'Connecting To Global Network…');
     try { this.peer && this.peer.destroy(); } catch {}
-    const peer = this.peer = new Peer('filejet-' + this.code.toLowerCase(), { debug: 0, config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }, { urls: 'stun:global.stun.twilio.com:3478' }] } });
+    this.emit('code', this.code);
+    const peer = this.peer = new Peer('filejet-' + this.code.toLowerCase(), { debug: 0, ...(window.FILEJET_PEER || {}), config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }, { urls: 'stun:global.stun.twilio.com:3478' }] } });
     peer.on('open', () => { this.backoff = 0; this.state('#gRecvState', 'ok', 'Ready — Waiting For Sender'); });
     peer.on('connection', conn => this.wire(conn, 'in'));
     peer.on('disconnected', () => { this.state('#gRecvState', 'wait', 'Reconnecting…'); setTimeout(() => { try { if (!peer.destroyed) peer.reconnect(); } catch {} }, Math.max(3000, this.backoff || 0)); });
@@ -313,12 +317,13 @@ const G = {
         this.out = conn; sfx.link();
         this.state('#gSendState', 'ok', 'Linked With ' + peerName);
         $('#gDrop').hidden = false; $('#gPeerName').textContent = 'Sending to ' + peerName;
-      } else { this.state('#gRecvState', 'ok', 'Linked With ' + peerName); sfx.link(); toast('Global Link', peerName + ' connected to you.', 'ok', 'globe'); }
+      } else { this.state('#gRecvState', 'ok', 'Linked With ' + peerName); sfx.link(); if (!P2P.open) toast('Global Link', peerName + ' connected to you.', 'ok', 'globe'); }
+      this.emit('link', dir, peerName, conn);
     });
     conn.on('data', async data => {
       if (typeof data === 'string') {
         let m; try { m = JSON.parse(data); } catch { return; }
-        if (m.t === 'hello') { peerName = m.name || peerName; if (dir === 'out') { this.state('#gSendState', 'ok', 'Linked With ' + peerName); $('#gPeerName').textContent = 'Sending to ' + peerName; } else this.state('#gRecvState', 'ok', 'Linked With ' + peerName); }
+        if (m.t === 'hello') { peerName = m.name || peerName; conn._peerName = peerName; this.emit('link', dir, peerName, conn); if (dir === 'out') { this.state('#gSendState', 'ok', 'Linked With ' + peerName); $('#gPeerName').textContent = 'Sending to ' + peerName; } else this.state('#gRecvState', 'ok', 'Linked With ' + peerName); }
         else if (m.t === 'meta') { cur = await this.openSink(m, peerName); }
         else if (m.t === 'end') { const s = cur; cur = null; if (s) { await s.finish(); try { conn.dataChannel.send(JSON.stringify({ t: 'ack', fid: m.fid })); } catch {} } }
         else if (m.t === 'ack') { const w = this.acks && this.acks.get(m.fid); if (w) w(); }
@@ -328,6 +333,7 @@ const G = {
       if (cur) cur.push(data);
     });
     conn.on('close', () => {
+      this.emit('unlink', dir, peerName, conn);
       if (dir === 'out') { this.out = null; $('#gDrop').hidden = true; this.state('#gSendState', 'bad', 'Disconnected'); }
       else this.state('#gRecvState', 'ok', 'Ready — Waiting For Sender');
       for (const t of T.values()) if (t.global && t.state === 'active' && t.gconn === conn) upsertT({ id: t.id, state: 'failed', error: 'Link Lost' });
@@ -335,7 +341,7 @@ const G = {
     conn.on('error', () => { if (dir === 'out') this.state('#gSendState', 'bad', 'Connection Error'); });
   },
   async openSink(m, peerName) {
-    const t = upsertT({ id: 'g' + m.fid, dir: 'in', name: m.name, size: m.size, done: 0, state: 'active', peer: peerName + ' (Global)', global: true, cancel: false });
+    const t = upsertT({ id: 'g' + m.fid, dir: 'in', name: m.name, size: m.size, done: 0, state: 'active', peer: peerName + (P2P.open ? '' : ' (Global)'), global: true, cancel: false });
     let queue = Promise.resolve(), buf = [], bufLen = 0, written = 0;
     const FLUSH = 4 << 20;
     let sink;
@@ -373,7 +379,7 @@ const G = {
     this.acks = this.acks || new Map();
     for (const f of files) {
       const fid = rid(8);
-      const t = upsertT({ id: 'g' + fid, dir: 'out', name: f.name, size: f.size, done: 0, state: 'active', peer: (conn.metadata && conn.metadata.name) || 'Peer', global: true, gconn: conn });
+      const t = upsertT({ id: 'g' + fid, dir: 'out', name: f.name, size: f.size, done: 0, state: 'active', peer: conn._peerName || 'Receiver', global: true, gconn: conn });
       let stop = false; t.onCancel = () => { stop = true; };
       dc.send(JSON.stringify({ t: 'meta', fid, name: f.name, size: f.size, rel: f.webkitRelativePath || '' }));
       const READ = 2 << 20, PIECE = 64 << 10;
@@ -400,6 +406,93 @@ const G = {
 };
 function b64(u8) { return new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(',')[1] || ''); fr.readAsDataURL(new Blob([u8])); }); }
 function saveBlob(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 5000); }
+
+// =====================================================================
+// PHONE TO PHONE — Receive shows a QR, Send scans it (runs on the Global engine)
+// =====================================================================
+const P2P = {
+  open: false, mode: null, since: 0, linked: null,
+  url(code) { return 'https://filejet.nexorallc.co/get#g=' + code; },
+  show(mode) {
+    this.mode = mode; this.open = true; this.since = Date.now(); this.linked = null;
+    $('#p2pTitle').textContent = mode === 'recv' ? 'Receive' : 'Send';
+    $('#p2pRecv').hidden = mode !== 'recv'; $('#p2pSend').hidden = mode !== 'send';
+    $('#p2pList').innerHTML = ''; $('#p2p').hidden = false; sfx.pop();
+    G.ensure();
+    if (mode === 'recv') { this.drawCode(G.code); this.mirror($('#gRecvState')); }
+  },
+  hide() { this.open = false; $('#p2p').hidden = true; if (this.mode === 'send' && G.out) { try { G.out.close(); } catch {} } this.mode = null; },
+  drawCode(code) { if (!code) return; $('#p2pCode').textContent = code; drawQR($('#p2pQR'), this.url(code)); },
+  mirror(el) { if (!el) return; const s = $('#p2pState'); s.className = el.className; s.innerHTML = el.innerHTML; },
+  sendTo(code) {
+    this.show('send');
+    $('#p2pPeer').textContent = 'Connecting…'; $('#p2pPeerSub').textContent = 'Code ' + code;
+    $$('#p2pSend .p2p-acts .btn').forEach(b => b.disabled = true);
+    G.connect(code);
+  },
+  render() {
+    if (!this.open) return;
+    const list = [...T.values()].filter(t => t.global && t.created >= this.since - 500).sort((a, b) => b.created - a.created);
+    if (list.length) morph($('#p2pList'), list.slice(0, 40), ''); else $('#p2pList').innerHTML = '';
+    const act = list.some(t => t.state === 'active'), done = list.length && list.every(t => t.state === 'done');
+    if (this.linked && list.length) {
+      const s = $('#p2pState');
+      if (act) { s.className = 'g-state wait'; s.innerHTML = `<span class="dot"></span>${this.mode === 'send' ? 'Sending' : 'Receiving'} ${list.filter(t => t.state === 'active').length} File(s)…`; }
+      else if (done) { s.className = 'g-state ok'; s.innerHTML = `<span class="dot"></span>${list.length} File${list.length > 1 ? 's' : ''} ${this.mode === 'send' ? 'Sent' : 'Received'}`; }
+    }
+  }
+};
+G.ls.push((ev, a, b) => {
+  if (ev === 'code' && $('#gQR')) drawQR($('#gQR'), P2P.url(a));
+  if (ev === 'code' && P2P.open && P2P.mode === 'recv') P2P.drawCode(a);
+  if (ev === 'state' && P2P.open && !P2P.linked) { if ((P2P.mode === 'recv' && a === '#gRecvState') || (P2P.mode === 'send' && a === '#gSendState')) P2P.mirror($(a)); }
+  if (ev === 'state' && P2P.open && P2P.mode === 'send' && a === '#gSendState' && b === 'bad') { $('#p2pPeer').textContent = 'Could Not Connect'; }
+  if (ev === 'link' && P2P.open) {
+    const dir = a, name = b;
+    if ((P2P.mode === 'send' && dir === 'out') || (P2P.mode === 'recv' && dir === 'in')) {
+      P2P.linked = name;
+      const s = $('#p2pState'); s.className = 'g-state ok'; s.innerHTML = `<span class="dot"></span>Linked With ${esc(name)}`;
+      if (P2P.mode === 'send') { $('#p2pPeer').textContent = name; $('#p2pPeerSub').textContent = 'Connected · Choose what to send'; $$('#p2pSend .p2p-acts .btn').forEach(x => x.disabled = false); }
+      else { $('#p2pRecv .p2p-tip').innerHTML = `<b>${esc(name)}</b> is connected. Files will arrive here.`; }
+    }
+  }
+  if (ev === 'unlink' && P2P.open && P2P.linked) {
+    if ((P2P.mode === 'send' && a === 'out') || (P2P.mode === 'recv' && a === 'in')) {
+      P2P.linked = null;
+      if (P2P.mode === 'send') { $('#p2pPeerSub').textContent = 'Disconnected'; $$('#p2pSend .p2p-acts .btn').forEach(x => x.disabled = true); }
+      else { $('#p2pRecv .p2p-tip').innerHTML = 'On the other phone, open FILEJET and tap <b>Send</b>.'; P2P.mirror($('#gRecvState')); }
+    }
+  }
+});
+function parseP2P(s) {
+  s = String(s || '').trim();
+  let m = s.match(/[#&?]g=([A-Za-z0-9]{6})\b/) || s.match(/^FILEJET:([A-Za-z0-9]{6})$/i) || s.match(/^([A-HJ-NP-Za-hj-np-z2-9]{6})$/);
+  return m ? m[1].toUpperCase() : null;
+}
+function p2pTypeCode() {
+  closeScanner();
+  modal(`<div class="sheet-h"><b>Enter Their Code</b><button class="mini" data-close>${icon('x')}</button></div>
+    <p class="lead">Type the 6-letter code shown under the QR on the other phone.</p>
+    <input id="p2pCodeIn" class="mono" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="ABC234" style="text-align:center;font-size:24px;letter-spacing:.2em;height:56px;margin:12px 0">
+    <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn primary" id="p2pCodeGo">${icon('send')}<span>Connect</span></button></div>`, {
+    onMount(b, close) {
+      const inp = $('#p2pCodeIn', b); setTimeout(() => inp.focus(), 100);
+      inp.oninput = () => { inp.value = inp.value.replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 6); };
+      const go = () => { const c = parseP2P(inp.value); if (!c) { toast('Enter The Full Code', 'Codes have 6 letters and numbers.', 'err'); return; } close(); P2P.sendTo(c); };
+      $('#p2pCodeGo', b).onclick = go; inp.onkeydown = e => { if (e.key === 'Enter') go(); };
+    }
+  });
+}
+(function p2pUI() {
+  const on = (id, f) => { const el = $(id); if (el) el.onclick = f; };
+  on('#pRecv', () => P2P.show('recv'));
+  on('#pSend', () => openScanner('p2p'));
+  on('#p2pClose', () => P2P.hide());
+  on('#scanType', p2pTypeCode);
+  on('#p2pFiles', () => $('#p2pIn').click());
+  on('#p2pMedia', () => $('#p2pMediaIn').click());
+  ['#p2pIn', '#p2pMediaIn'].forEach(id => { const el = $(id); if (el) el.onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) G.sendFiles(f); }; });
+})();
 
 // global view wiring
 (function globalUI() {
@@ -797,11 +890,15 @@ function hist(h) { const l = LS.get('hist', []); l.unshift({ ...h, time: Date.no
 
 // --- QR scanner ---
 let scanStream = null, scanRaf = 0;
-async function openScanner() {
+async function openScanner(mode) {
   const ov = $('#scanner'); ov.hidden = false;
+  const p2p = mode === 'p2p';
+  $('#scanTitle').textContent = p2p ? 'Scan Their QR' : 'Scan QR Code';
+  $('#scanHint').textContent = p2p ? 'On the other phone, tap Receive and point here at its QR' : 'Point at the QR code on your PC';
+  $('#scanType').hidden = !p2p;
   try {
     scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-  } catch (e) { ov.hidden = true; toast('Camera Blocked', 'Allow camera access, or use Radar / Enter IP instead.', 'err'); return; }
+  } catch (e) { ov.hidden = true; if (p2p) { toast('Camera Blocked', 'Allow camera access, or type the code instead.', 'err'); p2pTypeCode(); } else toast('Camera Blocked', 'Allow camera access, or use Radar / Enter IP instead.', 'err'); return; }
   const v = $('#scanVideo'); v.srcObject = scanStream; await v.play().catch(() => {});
   const cv = document.createElement('canvas'), x = cv.getContext('2d', { willReadFrequently: true });
   const loop = () => {
@@ -810,7 +907,7 @@ async function openScanner() {
     const w = 480, h = Math.round(v.videoHeight / v.videoWidth * w) || 360; cv.width = w; cv.height = h;
     x.drawImage(v, 0, 0, w, h);
     const code = jsQR(x.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' });
-    if (code && code.data) { const p = parsePair(code.data); if (p) { sfx.scan(); closeScanner(); connectFromPair(p); } }
+    if (code && code.data) { const p = parsePair(code.data); if (p) { sfx.scan(); closeScanner(); connectFromPair(p); return; } const g = parseP2P(code.data); if (g && g !== G.code) { sfx.scan(); closeScanner(); P2P.sendTo(g); } }
   };
   loop();
 }
@@ -898,7 +995,7 @@ function ipSheet() {
   });
 }
 function clientInit() {
-  $('#cScan').onclick = openScanner; $('#scanClose').onclick = closeScanner;
+  $('#cScan').onclick = () => openScanner('pc'); $('#scanClose').onclick = closeScanner;
   $('#cRadar').onclick = openRadar; $('#cIp').onclick = ipSheet; $('#cGlobal').onclick = $('#cOpenGlobal').onclick = () => go('global');
   $('#cRecent').onclick = () => { if (C.recent) connectFromPair(C.recent); else toast('No Recent PC', 'Connect once and it will be remembered.'); };
   $('#cDisconnect').onclick = () => { clientDisconnect(); sfx.tap(); };

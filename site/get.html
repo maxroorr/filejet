@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Receive With FILEJET — Phone To Phone</title>
+<meta name="description" content="Someone wants to send you files with FILEJET. Open FILEJET on your phone and tap Send to scan their code.">
+<meta name="theme-color" content="#1F6FFF">
+<meta name="robots" content="noindex">
+<link rel="icon" href="assets/icon-256.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body data-page="get">
+<section class="page-hero sky-grid"><div class="wrap" style="text-align:center">
+  <h1>Send Files To This Phone</h1>
+  <p style="margin-inline:auto">You scanned a FILEJET receive code. To send files to it, open FILEJET on your phone, tap <b>Send</b> and scan the code again, or type it in.</p>
+  <div id="code" style="display:inline-block;margin:26px 0 8px;padding:16px 34px;border-radius:20px;background:#fff;box-shadow:inset 0 0 0 2px #D2E3FF;font-family:Unbounded,sans-serif;font-weight:800;font-size:40px;letter-spacing:.2em;color:#0B1530">······</div>
+  <p class="muted" style="margin-inline:auto">Receive Code</p>
+  <p style="margin:30px auto 0;max-width:none;text-align:center"><a class="btn primary" href="download.html">Get FILEJET Free</a></p>
+</div></section>
+<script>
+  const m = location.hash.match(/g=([A-Za-z0-9]{6})/);
+  if (m) document.getElementById('code').textContent = m[1].toUpperCase();
+</script>
+<script type="module" src="assets/site.js"></script>
+</body>
+</html>

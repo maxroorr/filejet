@@ -34,13 +34,19 @@
 </tr>
 </table>
 
-Also included: **Clipboard & Chat** for links, OTPs and notes · **Radar** to find PCs on your Wi-Fi · **Connect By IP** for a PC in another city · **No App Needed**, any phone can send from its browser after scanning the QR · **You Approve Every Device** with a PIN or a tap.
+Also included: **Phone To Phone** with a QR code · **Clipboard & Chat** for links, OTPs and notes · **Radar** to find PCs on your Wi-Fi · **Connect By IP** for a PC in another city · **No App Needed**, any phone can send from its browser after scanning the QR · **You Approve Every Device** with a PIN or a tap.
 
 ## Start In Three Steps
 
 <img src="docs/readme/steps.png" width="100%" alt="1. Install on your PC. 2. Scan the QR. 3. Send anything.">
 
-## What's New In 1.1
+## What's New In 1.2
+
+| | |
+|---|---|
+| **Phone To Phone** | On one phone tap **Receive** to show a QR code. On the other tap **Send**, scan it and choose files. Works on the same Wi-Fi and across the internet. No camera? Type the 6-letter code. |
+
+## In 1.1
 
 | | |
 |---|---|
