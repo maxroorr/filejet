@@ -40,7 +40,13 @@ Also included: **Phone To Phone** with a QR code · **Clipboard & Chat** for lin
 
 <img src="docs/readme/steps.png" width="100%" alt="1. Install on your PC. 2. Scan the QR. 3. Send anything.">
 
-## What's New In 1.2
+## What's New In 1.3
+
+| | |
+|---|---|
+| **Automatic Updates** | Windows downloads new versions in the background and installs them when you restart. Android downloads the update and asks you to tap Install. Turn it off in Settings any time. |
+
+## In 1.2
 
 ▶ **[Watch the Phone To Phone film](https://filejet.nexorallc.co/assets/filejet-phone-to-phone.mp4)** (25 seconds)
 
