@@ -18,6 +18,9 @@
 | **No App Needed** | Any phone can scan the QR with its camera and send from the browser. |
 | **Clipboard & Chat** | Beam links, OTPs and notes between devices. |
 | **Whole Folders** | Any size, no compression, folder structure kept. |
+| **Screen Share** | Watch your PC screen live on your phone over Wi-Fi. |
+| **Remote Control** | Tap, right-click, drag, scroll and type on your PC from your phone. The PC asks first. |
+| **Right-Click Send** | Right-click any file or folder in Explorer and choose Send With FILEJET. |
 
 ## Downloads
 
