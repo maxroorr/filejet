@@ -22,7 +22,7 @@
 <table>
 <tr>
 <td width="50%"><img src="docs/readme/f1.png" width="100%" alt="Full Wi-Fi Speed: parallel streams, whole folders, any size, no cloud"></td>
-<td width="50%"><img src="docs/readme/f2.png" width="100%" alt="Scan To Pair: point your phone at the QR on your PC"></td>
+<td width="50%"><img src="docs/readme/f2.png" width="100%" alt="Phone To Phone: tap Receive to show a QR, tap Send on the other phone and scan it"></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/readme/f3.png" width="100%" alt="Global Send: share a six-letter code and send to any city or country"></td>
@@ -41,6 +41,8 @@ Also included: **Phone To Phone** with a QR code · **Clipboard & Chat** for lin
 <img src="docs/readme/steps.png" width="100%" alt="1. Install on your PC. 2. Scan the QR. 3. Send anything.">
 
 ## What's New In 1.2
+
+▶ **[Watch the Phone To Phone film](https://filejet.nexorallc.co/assets/filejet-phone-to-phone.mp4)** (25 seconds)
 
 | | |
 |---|---|
