@@ -2,6 +2,8 @@ name: Build & Release FILEJET
 on:
   push:
     tags: ['v*']
+    branches: [main]
+    paths: ['desktop/package.json']
   workflow_dispatch:
 permissions:
   contents: write
@@ -56,16 +58,19 @@ jobs:
     needs: [windows, android]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - id: ver
+        run: echo "tag=v$(node -p "require('./desktop/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with: { path: out, merge-multiple: true }
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.0' }}
-          name: FILEJET ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.0' }}
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: FILEJET ${{ steps.ver.outputs.tag }}
           make_latest: true
           body: |
             **FILEJET — Send Any File, Anywhere.** Made by NEXORA LLC.
-            - **Windows:** `FILEJET-Setup-*.exe` (installer) or `FILEJET-Windows-Portable.zip`
+            - **Windows:** `FILEJET-Setup.exe` (installer) or `FILEJET-Windows-Portable.zip`
             - **Android:** `FILEJET-Android.apk`
             Website: https://filejet.nexorallc.co
           files: out/*

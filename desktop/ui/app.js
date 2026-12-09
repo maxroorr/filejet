@@ -343,8 +343,9 @@ const G = {
       };
     } else if (isNative) {
       const path = await nativeUniquePath(m.name);
-      await FS.writeFile({ path, data: '', directory: 'DOCUMENTS', recursive: true });
-      sink = { write: async u8 => FS.appendFile({ path, data: await b64(u8), directory: 'DOCUMENTS' }), close: async () => upsertT({ id: t.id, nativePath: path }) };
+      const dir = saveBase.directory;
+      await FS.writeFile({ path, data: '', directory: dir, recursive: true });
+      sink = { write: async u8 => FS.appendFile({ path, data: await b64(u8), directory: dir }), close: async () => upsertT({ id: t.id, nativePath: path }) };
     } else {
       const parts = [];
       sink = { write: async u8 => parts.push(u8), close: async ok => { if (ok) saveBlob(new Blob(parts), m.name); } };
@@ -651,7 +652,7 @@ function setClientUI() {
   pill.querySelector('.t').textContent = on ? (C.alive ? C.conn.name : 'Reconnecting…') : 'Not Connected';
   if (on) { $('#cHostName').textContent = C.conn.name; $('#cHostAddr').textContent = `${C.conn.host}:${C.conn.port}`; }
   $('#cRecentName').textContent = C.recent ? C.recent.name : 'No Recent PC';
-  $('#cSaveHint').textContent = isNative ? 'Saved To Documents/FILEJET' : '';
+  $('#cSaveHint').textContent = isNative ? 'Saved To ' + (saveBase ? saveBase.label : 'Documents/FILEJET') : '';
 }
 async function pollLoop(gen) {
   let fails = 0;
@@ -689,14 +690,39 @@ async function pumpOffers() {
     downloadOffer(o).catch(e => upsertT({ id: 'o' + o.id, state: 'failed', error: e.message })).finally(() => { offerBusy--; pumpOffers(); });
   }
 }
+// Where received files are saved on Android. Android doesn't create a missing folder during a
+// download (ENOENT), so create it first and confirm it's writable; fall back to safe locations.
+let saveBase = null;
+async function ensureSaveDir() {
+  if (saveBase) return saveBase;
+  const tries = [
+    { directory: 'DOCUMENTS', folder: 'FILEJET', label: 'Documents/FILEJET' },
+    { directory: 'EXTERNAL_STORAGE', folder: 'Download/FILEJET', label: 'Download/FILEJET' },
+    { directory: 'EXTERNAL', folder: 'FILEJET', label: 'Android/data/co.nexorallc.filejet/files/FILEJET' }
+  ];
+  for (const b of tries) {
+    try {
+      try { await FS.mkdir({ path: b.folder, directory: b.directory, recursive: true }); } catch (e) { if (!/exist/i.test(e.message || '')) throw e; }
+      const probe = `${b.folder}/.filejet-probe`;
+      await FS.writeFile({ path: probe, data: 'ok', directory: b.directory, encoding: 'utf8' });
+      await FS.deleteFile({ path: probe, directory: b.directory }).catch(() => {});
+      saveBase = b;
+      const h = $('#cSaveHint'); if (h) h.textContent = 'Saved To ' + b.label;
+      const d = $('#sDirC'); if (d) d.value = b.label;
+      return b;
+    } catch (e) { console.warn('save dir unavailable', b.label, e && e.message); }
+  }
+  throw new Error('No Writable Folder On This Phone');
+}
 async function nativeUniquePath(name) {
+  const base = await ensureSaveDir();
   name = String(name).replace(/[\\/:*?"<>|]/g, '_');
   const dot = name.lastIndexOf('.'); const b = dot > 0 ? name.slice(0, dot) : name, e = dot > 0 ? name.slice(dot) : '';
   for (let i = 0; i < 500; i++) {
-    const p = `FILEJET/${i ? `${b} (${i})${e}` : name}`;
-    try { await FS.stat({ path: p, directory: 'DOCUMENTS' }); } catch { return p; }
+    const p = `${base.folder}/${i ? `${b} (${i})${e}` : name}`;
+    try { await FS.stat({ path: p, directory: base.directory }); } catch { return p; }
   }
-  return `FILEJET/${Date.now()}-${name}`;
+  return `${base.folder}/${Date.now()}-${name}`;
 }
 let fsProgressHooked = false; const dlMap = new Map();
 async function downloadOffer(o) {
@@ -707,7 +733,7 @@ async function downloadOffer(o) {
     if (!fsProgressHooked) { fsProgressHooked = true; FS.addListener('progress', p => { const id = dlMap.get(p.url); if (id) upsertT({ id, done: p.bytes }); }); }
     const path = await nativeUniquePath(o.name);
     dlMap.set(url, tid);
-    await FS.downloadFile({ url, path, directory: 'DOCUMENTS', progress: true, recursive: true });
+    await FS.downloadFile({ url, path, directory: saveBase.directory, progress: true, recursive: true });
     dlMap.delete(url);
     upsertT({ id: tid, done: o.size, state: 'done', nativePath: path });
   } else {
@@ -877,14 +903,14 @@ function clientInit() {
   $('#sName').value = C.name; $('#sName').onchange = e => { C.name = e.target.value.trim() || C.name; LS.set('name', C.name); if (C.conn) api('/api/hello', { name: C.name, platform: platformName() }).catch(() => {}); };
   const sw = { sounds: () => sfx.enabled, autoSave: () => C.autoSave };
   $$('.switch[data-set]').forEach(s => { const k = s.dataset.set; if (!sw[k]) return; s.classList.toggle('on', sw[k]()); s.onclick = () => { if (k === 'sounds') { sfx.enabled = !sfx.enabled; LS.set('sounds', sfx.enabled); } else { C.autoSave = !C.autoSave; LS.set('autoSave', C.autoSave); if (C.autoSave && waitingOffers.length) { offerQueue.push(...waitingOffers.splice(0)); pumpOffers(); } } s.classList.toggle('on', sw[k]()); sfx.tick(); }; });
-  $('#aboutVer').textContent = 'v1.0.0';
+  $('#aboutVer').textContent = 'v1.0.1';
   if (!isNative) $('#sDirC').value = 'Your Browser\'s Downloads Folder';
   setClientUI();
   // auto-connect: opened from the PC's QR in a browser, or last PC
   const p = !isNative && location.protocol.startsWith('http') && location.hash.includes('k=') ? parsePair(location.href) : null;
   if (p) { history.replaceState(null, '', location.pathname); connectFromPair(p); }
   else if (C.recent) clientConnect(C.recent.host, C.recent.port, C.recent.key, C.recent.name).catch(() => {});
-  if (isNative && FS.requestPermissions) FS.requestPermissions().catch(() => {});
+  if (isNative) (FS.requestPermissions ? FS.requestPermissions().catch(() => {}) : Promise.resolve()).then(() => ensureSaveDir().catch(() => {}));
   // Android back button
   if (isNative && Cap.Plugins.App) Cap.Plugins.App.addListener('backButton', () => { if (!$('#scanner').hidden) closeScanner(); else if (!$('#modal').hidden) $('#modal').hidden = true; else if (!$('#radar').hidden) $('#radar').hidden = true; else if (view !== 'home') go('home'); else Cap.Plugins.App.minimizeApp && Cap.Plugins.App.minimizeApp(); });
 }
