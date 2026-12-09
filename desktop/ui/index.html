@@ -264,6 +264,11 @@
           <div class="tg"><span><b>Connection PIN</b><small>Required for IP connections</small></span><b class="pin sm" id="sPin">------</b><button class="btn ghost" id="sPinNew">New PIN</button></div>
           <div class="trusted"><span class="lbl">Trusted Devices</span><div id="sTrusted" class="chips"></div></div>
         </div>
+        <div class="card set" id="updCard" hidden>
+          <h3>Updates</h3>
+          <div class="tg"><span><b>Automatic Updates</b><small id="updAutoHint">Download and install new versions automatically</small></span><button class="switch" id="updAuto" aria-label="Automatic Updates"></button></div>
+          <div class="tg"><span><b id="updTitle">FILEJET Is Up To Date</b><small id="updText">Checking for updates…</small></span><button class="btn ghost" id="updBtn"><i data-i="refresh"></i><span>Check Now</span></button></div>
+        </div>
         <div class="card set about">
           <img src="glyph-mono.svg" alt="" class="about-mark">
           <div><h3>FILEJET <span id="aboutVer"></span></h3><p>Send any file, anywhere. Fast file sharing between phones and PCs — on Wi-Fi or across the world.</p>

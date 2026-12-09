@@ -429,3 +429,34 @@ app.whenReady().then(async () => {
   if (process.argv.includes('--hidden')) win.once('ready-to-show', () => win.hide());
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+
+// ---------------- automatic updates (GitHub releases) ----------------
+let autoUpdater = null;
+try { ({ autoUpdater } = require('electron-updater')); } catch (e) { console.warn('updater unavailable', e.message); }
+const isInstalledCopy = () => { try { return fs.existsSync(path.join(path.dirname(app.getPath('exe')), 'Uninstall FILEJET.exe')); } catch { return false; } };
+if (autoUpdater) {
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('update-available', i => send('update', { state: 'available', version: i.version }));
+  autoUpdater.on('update-not-available', () => send('update', { state: 'none', current: app.getVersion() }));
+  autoUpdater.on('download-progress', p => send('update', { state: 'downloading', percent: Math.round(p.percent || 0) }));
+  autoUpdater.on('update-downloaded', i => send('update', { state: 'ready', version: i.version }));
+  autoUpdater.on('error', e => send('update', { state: 'error', message: String(e && e.message || e).slice(0, 160) }));
+}
+async function latestRelease() {
+  const r = await fetch('https://api.github.com/repos/maxroorr/filejet/releases/latest', { headers: { 'User-Agent': 'FILEJET' } });
+  if (!r.ok) throw new Error('GitHub ' + r.status);
+  const j = await r.json(); return String(j.tag_name || '').replace(/^v/, '');
+}
+ipcMain.handle('update:check', async (e, o = {}) => {
+  const current = app.getVersion();
+  if (!app.isPackaged) return { state: 'dev', current };
+  if (!autoUpdater || !isInstalledCopy()) {
+    try { const v = await latestRelease(); return { state: 'portable', current, version: v }; } catch (err) { return { state: 'error', current, message: err.message }; }
+  }
+  try { autoUpdater.autoDownload = !!o.download; await autoUpdater.checkForUpdates(); return { state: 'checking', current }; }
+  catch (err) { return { state: 'error', current, message: err.message }; }
+});
+ipcMain.handle('update:download', async () => { if (autoUpdater) await autoUpdater.downloadUpdate(); return true; });
+ipcMain.handle('update:install', () => { if (!autoUpdater) return false; app.isQuitting = true; setImmediate(() => autoUpdater.quitAndInstall(true, true)); return true; });
+

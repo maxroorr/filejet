@@ -494,6 +494,96 @@ function p2pTypeCode() {
   ['#p2pIn', '#p2pMediaIn'].forEach(id => { const el = $(id); if (el) el.onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) G.sendFiles(f); }; });
 })();
 
+// =====================================================================
+// AUTOMATIC UPDATES — Windows: electron-updater · Android: download the new APK
+// =====================================================================
+const UPD = {
+  cur: null, latest: null, apk: null, state: 'idle', busy: false,
+  get auto() { return LS.get('autoUpd', true); },
+  set auto(v) { LS.set('autoUpd', !!v); },
+  newer(a, b) { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; },
+  ui(title, text, btn, kind) {
+    $('#updTitle').textContent = title; $('#updText').textContent = text;
+    const b = $('#updBtn'); b.querySelector('span').textContent = btn || 'Check Now'; b.dataset.act = kind || 'check'; b.disabled = kind === 'busy';
+  },
+  async init() {
+    if (!isDesktop && !isNative) return;
+    $('#updCard').hidden = false;
+    const sw = $('#updAuto'); const paint = () => sw.classList.toggle('on', this.auto); paint();
+    sw.onclick = () => { this.auto = !this.auto; paint(); sfx.tick(); if (this.auto) this.check(false); };
+    $('#updBtn').onclick = () => { const a = $('#updBtn').dataset.act; if (a === 'install') this.install(); else if (a === 'download') this.download(); else if (a === 'site') openUrl('https://filejet.nexorallc.co/download.html'); else this.check(true); };
+    if (isNative) { try { this.cur = (await Cap.Plugins.App.getInfo()).version; } catch {} }
+    this.ui('FILEJET ' + (this.cur || ''), 'Checking for updates…', 'Check Now', 'busy');
+    setTimeout(() => this.check(false), 6000);
+    setInterval(() => this.check(false), 6 * 3600e3);
+  },
+  async check(manual) {
+    if (this.busy || this.state === 'ready' || this.state === 'downloading') return;
+    this.busy = true;
+    try {
+      if (isDesktop) {
+        const r = await beam.invoke('update:check', { download: this.auto });
+        this.cur = r.current;
+        if (r.state === 'dev') this.ui('FILEJET ' + r.current, 'Development build — updates are off.', 'Check Now', 'check');
+        else if (r.state === 'portable') {
+          if (r.version && this.newer(r.version, r.current)) { this.ui('FILEJET ' + r.version + ' Is Available', 'This portable copy updates by download.', 'Download', 'site'); if (manual || !this.notified) { this.notified = true; toast('Update Available', 'FILEJET ' + r.version + ' is out. Get it from the website.', 'info', 'download'); } }
+          else this.ui('FILEJET Is Up To Date', 'Version ' + r.current, 'Check Now', 'check');
+        } else if (r.state === 'error') this.ui('Could Not Check', r.message || 'Try again later.', 'Check Now', 'check');
+        else this.ui('Checking…', 'Looking for a new version.', 'Check Now', 'busy');
+      } else if (isNative) {
+        const res = await fetch('https://api.github.com/repos/maxroorr/filejet/releases/latest', { cache: 'no-store' });
+        if (!res.ok) throw new Error('GitHub ' + res.status);
+        const j = await res.json(); const v = String(j.tag_name || '').replace(/^v/, '');
+        const a = (j.assets || []).find(x => /\.apk$/i.test(x.name));
+        this.latest = v; this.apk = a && a.browser_download_url;
+        if (this.cur && v && this.apk && this.newer(v, this.cur)) {
+          this.ui('FILEJET ' + v + ' Is Available', 'You have ' + this.cur + '.', 'Update Now', 'download');
+          if (this.auto) this.download(); else if (manual) toast('Update Available', 'FILEJET ' + v + ' is ready to download.', 'info', 'download');
+        } else this.ui('FILEJET Is Up To Date', 'Version ' + (this.cur || '—'), 'Check Now', 'check');
+      }
+    } catch (e) { this.ui('Could Not Check', 'No internet, or GitHub is busy. Try again later.', 'Check Now', 'check'); if (manual) toast('Could Not Check For Updates', e.message, 'err'); }
+    finally { this.busy = false; }
+  },
+  onDesktop(d) {
+    if (d.state === 'available') { this.state = 'available'; if (this.auto) this.ui('Downloading FILEJET ' + d.version, 'Starting…', 'Downloading', 'busy'); else this.ui('FILEJET ' + d.version + ' Is Available', 'You have ' + (this.cur || '') + '.', 'Download', 'download'); this.ver = d.version; }
+    else if (d.state === 'downloading') { this.state = 'downloading'; this.ui('Downloading FILEJET ' + (this.ver || ''), d.percent + '% downloaded', 'Downloading', 'busy'); }
+    else if (d.state === 'ready') { this.state = 'ready'; this.ver = d.version; this.ui('FILEJET ' + d.version + ' Is Ready', 'Installs when you close FILEJET, or restart now.', 'Restart Now', 'install'); this.prompt(); }
+    else if (d.state === 'none') { this.state = 'idle'; this.ui('FILEJET Is Up To Date', 'Version ' + (d.current || this.cur || ''), 'Check Now', 'check'); }
+    else if (d.state === 'error') { this.state = 'idle'; this.ui('Could Not Update', d.message || 'Try again later.', 'Check Now', 'check'); }
+  },
+  prompt() {
+    sfx.link();
+    modal(`<div class="knock-art">${icon('download')}</div><h3 class="c">FILEJET ${esc(this.ver || this.latest || '')} Is Ready</h3>
+      <p class="lead">${isDesktop ? 'Restart now to finish updating. Nothing you are sending will be lost if you wait — it also installs when you close FILEJET.' : 'Tap Install to update FILEJET. Your files and settings stay as they are.'}</p>
+      <div class="acts"><button class="btn" data-close>Later</button><button class="btn primary" id="updGo">${icon('check')}<span>${isDesktop ? 'Restart Now' : 'Install'}</span></button></div>`, {
+      onMount(b, close) { $('#updGo', b).onclick = () => { close(); UPD.install(); }; }
+    });
+  },
+  async download() {
+    if (isDesktop) { this.ui('Downloading…', 'Starting…', 'Downloading', 'busy'); try { await beam.invoke('update:download'); } catch (e) { this.ui('Could Not Download', e.message, 'Check Now', 'check'); } return; }
+    if (!isNative || !this.apk || this.state === 'downloading') return;
+    this.state = 'downloading'; this.ui('Downloading FILEJET ' + this.latest, 'This takes a few seconds.', 'Downloading', 'busy');
+    try {
+      const FSP = Cap.Plugins.Filesystem;
+      const r = await FSP.downloadFile({ url: this.apk, path: 'filejet-update.apk', directory: 'CACHE', recursive: true });
+      this.file = r.path || (await FSP.getUri({ path: 'filejet-update.apk', directory: 'CACHE' })).uri;
+      this.state = 'ready'; this.ver = this.latest;
+      this.ui('FILEJET ' + this.latest + ' Is Ready', 'Tap Install to update.', 'Install', 'install'); this.prompt();
+    } catch (e) { this.state = 'idle'; this.ui('Could Not Download', 'Check your internet and try again.', 'Update Now', 'download'); }
+  },
+  async install() {
+    if (isDesktop) { await beam.invoke('update:install'); return; }
+    const P = this.plug || (this.plug = (Cap.registerPlugin ? Cap.registerPlugin('ApkInstaller') : Cap.Plugins.ApkInstaller)); if (!P || !this.file) return;
+    try { await P.install({ path: this.file }); }
+    catch (e) {
+      if (String(e.message || e).includes('NEEDS_PERMISSION')) {
+        modal(`<div class="knock-art">${icon('download')}</div><h3 class="c">Allow FILEJET To Install Updates</h3><p class="lead">Android asks once. Turn on <b>Allow From This Source</b> for FILEJET, then come back and tap Install again.</p>
+          <div class="acts"><button class="btn" data-close>Later</button><button class="btn primary" id="updPerm">${icon('gear')}<span>Open Settings</span></button></div>`, { onMount(b, close) { $('#updPerm', b).onclick = () => { close(); P.openSettings(); }; } });
+      } else toast('Could Not Install', String(e.message || e), 'err');
+    }
+  }
+};
+
 // global view wiring
 (function globalUI() {
   const ins = $$('#gCodeIn input');
@@ -529,6 +619,7 @@ async function desktopInit() {
   renderPair(); renderDevices(); renderHistory(); renderSettings(); renderTargets();
   beam.on((ch, data) => {
     if (ch === 'transfer') upsertT(data);
+    else if (ch === 'update') UPD.onDesktop(data);
     else if (ch === 'devices') { D.devices = data; renderDevices(); renderTargets(); pickerRefresh(); }
     else if (ch === 'nearby') { D.nearby = data; renderDevices(); }
     else if (ch === 'history') { D.history = data; renderHistory(); }
@@ -1256,6 +1347,7 @@ async function boot() {
   try { if (isDesktop) await desktopInit(); else clientInit(); } catch (e) { console.error(e); toast('Startup Problem', e.message, 'err'); }
   renderT();
   setTimeout(() => G.ensure(), 1500);
+  UPD.init();
   setTimeout(() => { document.body.classList.remove('booting'); setTimeout(() => { const sp = $('#splash'); sp && sp.remove(); }, 700); }, 900);
 }
 if (isDesktop) {
