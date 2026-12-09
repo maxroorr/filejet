@@ -66,7 +66,7 @@
           <canvas id="hero3d"></canvas>
           <div class="hero-copy">
             <div class="eyebrow"><span class="pulse"></span>Ready To Receive</div>
-            <h1>Send Any<br>File, <em>Anywhere.</em></h1>
+            <h1>Send Any File,<br><em>Anywhere.</em></h1>
             <p>Phone to PC, PC to PC, city to city. Full Wi-Fi speed, no cables, no cloud, no size limit.</p>
           </div>
           <div class="hero-stats">
@@ -106,46 +106,53 @@
 
       <!-- client home -->
       <div class="only-client client-home">
-        <div class="c-hero">
-          <canvas id="hero3dc"></canvas>
-          <div class="c-hero-copy"><h1>Send Any File,<br><em>Anywhere.</em></h1></div>
+        <div class="c-head">
+          <h1>Send Anything,<br><em>Anywhere.</em></h1>
+          <canvas id="hero3dc" aria-hidden="true"></canvas>
         </div>
+
+        <div class="c-sec"><b>Your PC</b><small>Wi-Fi Speed</small></div>
+        <div id="cDisconnected">
+          <button class="ticket-cta" id="cScan">
+            <span class="tc-main"><span class="bc-ico"><i data-i="scan"></i></span><span><b>Scan Your PC's QR</b><small>Open FILEJET on your PC and point here</small></span></span>
+            <span class="tc-stub"><i data-i="chev"></i></span>
+          </button>
+          <div class="cta-grid three">
+            <button class="tile" id="cRadar"><i data-i="radar"></i><b>Radar</b><small>Find Nearby PCs</small></button>
+            <button class="tile" id="cIp"><i data-i="ip"></i><b>Enter IP</b><small>Any City</small></button>
+            <button class="tile" id="cRecent"><i data-i="clock"></i><b>Recent</b><small id="cRecentName">No Recent PC</small></button>
+          </div>
+        </div>
+        <div id="cConnected" hidden>
+          <div class="host">
+            <div class="host-ava"><i data-i="laptop"></i><span class="live"></span></div>
+            <div class="host-meta"><small>Connected To</small><b id="cHostName">—</b><span id="cHostAddr" class="mono">—</span></div>
+            <button class="mini" id="cDisconnect" title="Disconnect" aria-label="Disconnect"><i data-i="x"></i></button>
+          </div>
+          <div class="send-grid">
+            <button class="sg sg1" id="cSendFiles"><i data-i="file"></i><b>Files</b><small>Any Type, Any Size</small></button>
+            <button class="sg sg2" id="cSendMedia"><i data-i="image"></i><b>Photos &amp; Videos</b><small>From Your Gallery</small></button>
+            <button class="sg sg3" id="cSendText"><i data-i="chat"></i><b>Text &amp; Links</b><small>Instant Clipboard</small></button>
+            <button class="sg sg5" id="cScreen"><i data-i="monitor"></i><b>Screen Share</b><small>See Your PC Live</small></button>
+            <button class="sg sg6" id="cControl"><i data-i="mouse"></i><b>Remote Control</b><small>Use Your PC</small></button>
+            <button class="sg sg4" id="cOpenGlobal"><i data-i="globe"></i><b>Global Send</b><small>Send Worldwide</small></button>
+          </div>
+          <div class="card in-card">
+            <div class="card-h row"><h3>Incoming From PC</h3><span class="muted small" id="cSaveHint"></span></div>
+            <div id="cIncoming" class="tlist"><div class="empty-s">Files your PC sends will land here automatically.</div></div>
+          </div>
+        </div>
+
+        <div class="c-sec"><b>Phone To Phone</b><small>Any Two Phones</small></div>
         <div class="p2p-card">
-          <div class="p2p-h"><b>Phone To Phone</b><small>Any two phones, no cables</small></div>
           <div class="p2p-btns">
             <button class="p2p-b p-send" id="pSend"><span class="pb-ico"><i data-i="scan"></i></span><b>Send</b><small>Scan Their QR</small></button>
             <button class="p2p-b p-recv" id="pRecv"><span class="pb-ico"><i data-i="qr"></i></span><b>Receive</b><small>Show My QR</small></button>
           </div>
         </div>
-        <div class="c-sub">Or Connect To Your PC</div>
-        <div id="cDisconnected">
-          <button class="big-cta" id="cScan"><span class="bc-ico"><i data-i="scan"></i></span><span><b>Scan QR Code</b><small>Point at the code on your PC</small></span><i data-i="chev" class="chev"></i></button>
-          <div class="cta-grid">
-            <button class="tile t-lagoon" id="cRadar"><i data-i="radar"></i><b>Radar</b><small>Find PCs Nearby</small></button>
-            <button class="tile t-lilac" id="cIp"><i data-i="ip"></i><b>Enter IP</b><small>Any City, Any Country</small></button>
-            <button class="tile t-coral" id="cGlobal"><i data-i="globe"></i><b>Global Code</b><small>No Setup Needed</small></button>
-            <button class="tile t-butter" id="cRecent"><i data-i="clock"></i><b>Recent</b><small id="cRecentName">No Recent PC</small></button>
-          </div>
-        </div>
-        <div id="cConnected" hidden>
-          <div class="host card">
-            <div class="host-ava"><i data-i="laptop"></i><span class="live"></span></div>
-            <div class="host-meta"><b id="cHostName">—</b><span id="cHostAddr" class="mono">—</span></div>
-            <button class="mini" id="cDisconnect" title="Disconnect"><i data-i="x"></i></button>
-          </div>
-          <div class="send-grid">
-            <button class="sg sg1" id="cSendFiles"><i data-i="file"></i><b>Files</b><small>Any Type, Any Size</small></button>
-            <button class="sg sg2" id="cSendMedia"><i data-i="image"></i><b>Photos &amp; Videos</b><small>Straight From Gallery</small></button>
-            <button class="sg sg3" id="cSendText"><i data-i="chat"></i><b>Text &amp; Links</b><small>Instant Clipboard</small></button>
-            <button class="sg sg4" id="cOpenGlobal"><i data-i="globe"></i><b>Global Send</b><small>Send Worldwide</small></button>
-            <button class="sg sg5" id="cScreen"><i data-i="monitor"></i><b>Screen Share</b><small>See Your PC Live</small></button>
-            <button class="sg sg6" id="cControl"><i data-i="mouse"></i><b>Remote Control</b><small>Use Your PC From Here</small></button>
-          </div>
-          <div class="card">
-            <div class="card-h row"><h3>Incoming From PC</h3><span class="muted small" id="cSaveHint"></span></div>
-            <div id="cIncoming" class="tlist"><div class="empty-s">Files your PC sends will land here automatically.</div></div>
-          </div>
-        </div>
+
+        <div class="c-sec"><b>Anywhere In The World</b><small>No Setup</small></div>
+        <button class="world" id="cGlobal"><span class="w-ico"><i data-i="globe"></i></span><span><b>Global Send</b><small>Send to any city or country with a 6-letter code</small></span><i data-i="chev" class="chev"></i></button>
       </div>
     </section>
 

@@ -153,7 +153,7 @@ export function createHero(canvas, { compact = false } = {}) {
       const fitW = compact ? 7.6 : 9.4, dist = (fitW / 2) / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) / cam.aspect;
       const z = Math.max(compact ? 8.4 : 9.5, dist + 1.5);
       cam.position.set(0, 1.4, z); cam.lookAt(0, 0.25, 0);
-      if (!compact && cam.aspect > 1.4) cam.setViewOffset(w, h, -w * 0.235, -h * 0.04, w, h); else cam.clearViewOffset();
+      cam.clearViewOffset();
       cam.updateProjectionMatrix();
     }
   }

@@ -157,7 +157,7 @@ function tRow(t) {
   if (t.state === 'done' && t.path && isDesktop) act.push(`<button class="mini" data-show="${esc(t.path)}" title="Show In Folder">${icon('folder')}</button>`);
   if (t.state === 'done' && t.nativePath) act.push(`<button class="mini" data-nopen="${esc(t.id)}" title="Saved">${icon('check')}</button>`);
   return `<div class="tr ${t.state}" data-id="${esc(t.id)}">${ftBadge(t.name)}<div class="tr-main"><div class="tr-top"><span class="tr-name">${esc(t.name)}</span><span class="tr-dir ${t.dir}">${t.dir === 'in' ? 'From ' : 'To '}${esc(t.peer || '')}</span></div>
-    <div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div><div class="tr-sub"><span>${fmtB(t.done)} / ${fmtB(t.size)}</span><span>${pct.toFixed(0)}%</span>${st}</div></div><div class="tr-act">${act.join('')}</div></div>`;
+    <div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div><div class="tr-sub"><span>${fmtB(t.done)} / ${fmtB(t.size)}</span>${st}</div></div><div class="tr-act"><span class="stub ${t.state}">${t.state === 'done' ? icon('check') : t.state === 'failed' || t.state === 'cancelled' ? icon('x') : pct.toFixed(0) + '<small>%</small>'}</span>${act.join('')}</div></div>`;
 }
 function renderT() {
   const all = [...T.values()].sort((a, b) => (b.state === 'active') - (a.state === 'active') || b.created - a.created);
@@ -1122,6 +1122,7 @@ function clientInit() {
   // connect only when the page was opened from the PC's QR; otherwise the user picks (Scan, Radar, IP or Recent)
   const p = !isNative && location.protocol.startsWith('http') && location.hash.includes('k=') ? parsePair(location.href) : null;
   if (p) { history.replaceState(null, '', location.pathname); connectFromPair(p); }
+  if (!isNative) addEventListener('hashchange', () => { if (!location.hash.includes('k=')) return; const q = parsePair(location.href); history.replaceState(null, '', location.pathname); if (q) connectFromPair(q); });
   if (isNative) (FS.requestPermissions ? FS.requestPermissions().catch(() => {}) : Promise.resolve()).then(() => ensureSaveDir().catch(() => {}));
   // Android back button
   if (isNative && Cap.Plugins.App) Cap.Plugins.App.addListener('backButton', () => { if (!$('#scanner').hidden) closeScanner(); else if (!$('#modal').hidden) $('#modal').hidden = true; else if (!$('#radar').hidden) $('#radar').hidden = true; else if (view !== 'home') go('home'); else Cap.Plugins.App.minimizeApp && Cap.Plugins.App.minimizeApp(); });
