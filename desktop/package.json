@@ -1,6 +1,6 @@
 {
   "name": "filejet",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "FILEJET \u2014 Send any file, anywhere. Fast phone-to-PC and PC-to-PC file sharing.",
   "main": "app/main.js",
   "scripts": {

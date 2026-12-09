@@ -946,7 +946,7 @@ function shareBanner() {
 function hostSignal(g) {
   const m = g.msg || {};
   if (m.type === 'screen-request') return screenPrompt(g);
-  const s = SS.sessions.get(g.from); if (!s) return;
+  const s = SS.sessions.get(g.from); if (!s || (m.req && s.req && m.req !== s.req)) return;
   if (m.type === 'answer') s.pc.setRemoteDescription(m.sdp).then(tuneSender.bind(null, s.pc)).catch(e => console.warn(e));
   else if (m.type === 'ice' && m.c) s.pc.addIceCandidate(m.c).catch(() => {});
   else if (m.type === 'screen-stop') endShare(g.from, false);
@@ -960,19 +960,19 @@ function screenPrompt(g) {
     <div class="acts"><button class="btn" id="sNo">Decline</button>${wantsCtl ? `<button class="btn" id="sView">View Only</button>` : ''}<button class="btn primary" id="sYes">${icon('check')}<span>${wantsCtl ? 'Allow Control' : 'Allow'}</span></button></div>`, {
     dismiss: false,
     onMount(b, close) {
-      $('#sNo', b).onclick = () => { close(); beam.invoke('signal:send', { to: g.from, msg: { type: 'screen-denied' } }); };
-      const v = $('#sView', b); if (v) v.onclick = () => { close(); startShare(g.from, g.fromName, false); };
-      $('#sYes', b).onclick = () => { close(); startShare(g.from, g.fromName, wantsCtl); };
+      $('#sNo', b).onclick = () => { close(); beam.invoke('signal:send', { to: g.from, msg: { type: 'screen-denied', req: g.msg.req } }); };
+      const v = $('#sView', b); if (v) v.onclick = () => { close(); startShare(g.from, g.fromName, false, g.msg.req); };
+      $('#sYes', b).onclick = () => { close(); startShare(g.from, g.fromName, wantsCtl, g.msg.req); };
     }
   });
 }
-async function startShare(devId, name, control) {
+async function startShare(devId, name, control, req) {
   endShare(devId, false, true);
   let stream;
   try { stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 30 } }, audio: false }); }
-  catch (e) { toast('Screen Share Failed', 'Windows did not allow screen capture.', 'err'); beam.invoke('signal:send', { to: devId, msg: { type: 'screen-denied', reason: 'Capture Failed' } }); return; }
+  catch (e) { toast('Screen Share Failed', 'Windows did not allow screen capture.', 'err'); beam.invoke('signal:send', { to: devId, msg: { type: 'screen-denied', reason: 'Capture Failed', req } }); return; }
   const pc = new RTCPeerConnection({ iceServers: [] });
-  const s = { pc, stream, name, control, dc: null };
+  const s = { pc, stream, name, control, dc: null, req };
   SS.sessions.set(devId, s);
   stream.getTracks().forEach(t => pc.addTrack(t, stream));
   if (control) {
@@ -980,7 +980,7 @@ async function startShare(devId, name, control) {
     dc.onmessage = e => { try { beam.invoke('input', JSON.parse(e.data)); } catch {} };
     await beam.invoke('control:set', true);
   }
-  pc.onicecandidate = e => { if (e.candidate) beam.invoke('signal:send', { to: devId, msg: { type: 'ice', c: e.candidate.toJSON() } }); };
+  pc.onicecandidate = e => { if (e.candidate) beam.invoke('signal:send', { to: devId, msg: { type: 'ice', c: e.candidate.toJSON(), req } }); };
   pc.onconnectionstatechange = () => {
     const st = pc.connectionState;
     if (st === 'failed' || st === 'closed') endShare(devId, false);
@@ -988,7 +988,7 @@ async function startShare(devId, name, control) {
   };
   stream.getVideoTracks()[0].onended = () => endShare(devId, true);
   await pc.setLocalDescription(await pc.createOffer());
-  beam.invoke('signal:send', { to: devId, msg: { type: 'offer', sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp }, control } });
+  beam.invoke('signal:send', { to: devId, msg: { type: 'offer', sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp }, control, req } });
   shareBanner(); sfx.link();
   toast('Screen Sharing Started', `${name} can now see your screen${control ? ' and control it' : ''}.`, 'ok', 'monitor');
 }
@@ -997,14 +997,14 @@ function endShare(devId, tell, quiet) {
   SS.sessions.delete(devId);
   try { s.pc.close(); } catch {}
   s.stream.getTracks().forEach(t => t.stop());
-  if (tell) beam.invoke('signal:send', { to: devId, msg: { type: 'screen-stop' } });
+  if (tell) beam.invoke('signal:send', { to: devId, msg: { type: 'screen-stop', req: s.req } });
   beam.invoke('control:set', [...SS.sessions.values()].some(x => x.control));
   shareBanner();
   if (!quiet) toast('Screen Sharing Stopped', `${s.name} is no longer viewing your screen.`, 'info', 'monitor');
 }
 
 // ----- viewer (phone app or any browser) -----
-const V = { pc: null, dc: null, control: false, granted: false, wantCtl: false, pending: [] };
+const V = { pc: null, dc: null, control: false, granted: false, wantCtl: false, pending: [], req: null };
 function viewerShow(on) { $('#viewer').hidden = !on; if (!on) { try { document.fullscreenElement && document.exitFullscreen(); } catch {} } }
 function viewerWait(title, text) { $('#vWait').hidden = false; $('#vWaitTitle').textContent = title; $('#vWaitText').textContent = text; }
 function viewerMode() {
@@ -1017,14 +1017,15 @@ function viewerMode() {
 async function requestScreen(control) {
   if (!C.conn) { toast('Not Connected', 'Connect to your PC first.', 'err'); return; }
   viewerClose(false);
-  V.wantCtl = control; V.control = control; V.granted = false;
+  V.wantCtl = control; V.control = control; V.granted = false; V.req = Math.random().toString(36).slice(2, 10);
   $('#vName').textContent = C.conn.name; $('#vVideo').srcObject = null;
   viewerShow(true); viewerMode(); viewerWait('Waiting For Approval', `Tap Allow on ${C.conn.name} to start.`);
-  try { await api('/api/signal', { msg: { type: 'screen-request', control } }); }
+  try { await api('/api/signal', { msg: { type: 'screen-request', control, req: V.req } }); }
   catch (e) { viewerShow(false); toast('Could Not Ask Your PC', e.message, 'err'); }
 }
 function clientSignal(m) {
   if (!m || !m.type) return;
+  if (!V.req || m.req !== V.req) return; // old or unrelated session (for example after reopening the app)
   if (m.type === 'offer') return viewerAnswer(m);
   if (m.type === 'ice' && m.c) { if (V.pc && V.pc.remoteDescription) V.pc.addIceCandidate(m.c).catch(() => {}); else V.pending.push(m.c); return; }
   if (m.type === 'screen-denied') { viewerClose(false); toast('Request Declined', m.reason ? m.reason : 'Your PC declined the request.', 'err', 'monitor'); return; }
@@ -1037,18 +1038,18 @@ async function viewerAnswer(m) {
   V.hasVideo = false;
   pc.ontrack = e => { const v = $('#vVideo'); v.srcObject = e.streams[0] || new MediaStream([e.track]); v.play().catch(() => {}); v.onplaying = () => { V.hasVideo = true; $('#vWait').hidden = true; }; sfx.link(); };
   pc.ondatachannel = e => { V.dc = e.channel; };
-  pc.onicecandidate = e => { if (e.candidate) api('/api/signal', { msg: { type: 'ice', c: e.candidate.toJSON() } }).catch(() => {}); };
+  pc.onicecandidate = e => { if (e.candidate) api('/api/signal', { msg: { type: 'ice', c: e.candidate.toJSON(), req: V.req } }).catch(() => {}); };
   pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') { viewerClose(false); toast('Connection Lost', 'Screen sharing stopped.', 'err', 'monitor'); } };
   await pc.setRemoteDescription(m.sdp);
   for (const c of V.pending.splice(0)) pc.addIceCandidate(c).catch(() => {});
   await pc.setLocalDescription(await pc.createAnswer());
-  await api('/api/signal', { msg: { type: 'answer', sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } } });
+  await api('/api/signal', { msg: { type: 'answer', sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp }, req: V.req } });
   $('#viewer').hidden = false; if (!V.hasVideo) viewerWait('Connecting…', 'Starting the live screen.'); viewerMode();
 }
 function viewerClose(tell) {
-  if (tell && C.conn) api('/api/signal', { msg: { type: 'screen-stop' } }).catch(() => {});
+  if (tell && C.conn) api('/api/signal', { msg: { type: 'screen-stop', req: V.req } }).catch(() => {});
   if (V.pc) try { V.pc.close(); } catch {}
-  V.pc = null; V.dc = null; V.granted = false; V.pending = [];
+  V.pc = null; V.dc = null; V.granted = false; V.pending = []; V.req = null;
   $('#vVideo').srcObject = null; viewerShow(false);
 }
 function ctlSend(o) { if (V.control && V.granted && V.dc && V.dc.readyState === 'open') V.dc.send(JSON.stringify(o)); }

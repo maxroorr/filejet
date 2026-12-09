@@ -91,6 +91,13 @@ function film() {
   const v = f.querySelector('video');
   f.querySelector('.play').addEventListener('click', () => { f.classList.add('playing'); v.controls = true; v.muted = false; v.play(); });
   v.addEventListener('ended', () => f.classList.remove('playing'));
+  $$('.film-tabs button').forEach(b => b.addEventListener('click', () => {
+    if (b.classList.contains('on')) return;
+    $$('.film-tabs button').forEach(x => x.classList.toggle('on', x === b));
+    v.pause(); v.controls = false; f.classList.remove('playing');
+    v.poster = b.dataset.poster; v.querySelector('source').src = b.dataset.src; v.load();
+    const cap = $('#filmCap'); if (cap) cap.textContent = b.dataset.cap;
+  }));
 }
 // ---------- quiet reveals ----------
 function reveals() { const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: .15 }); $$('.reveal').forEach(el => io.observe(el)); }

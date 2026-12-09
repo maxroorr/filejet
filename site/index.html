@@ -43,11 +43,12 @@
 
 <section class="film">
   <div class="wrap reveal">
+    <div class="film-tabs" role="tablist"><button class="on" role="tab" data-src="assets/filejet-whats-new.mp4" data-poster="assets/whats-new-poster.jpg" data-cap="Screen Share, Remote Control And Right-Click Send">What's New In 1.1</button><button role="tab" data-src="assets/filejet-film.mp4" data-poster="assets/film-poster.jpg" data-cap="See FILEJET In Action">The Full Tour</button></div>
     <div class="film-frame">
-      <video preload="metadata" playsinline poster="assets/film-poster.jpg"><source src="assets/filejet-film.mp4" type="video/mp4"></video>
+      <video preload="metadata" playsinline poster="assets/whats-new-poster.jpg"><source src="assets/filejet-whats-new.mp4" type="video/mp4"></video>
       <button class="play" aria-label="Play The FILEJET Film"><b><svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z"/></svg></b></button>
     </div>
-    <div class="film-cap"><span>See FILEJET In Action</span><span>Watch With Sound</span></div>
+    <div class="film-cap"><span id="filmCap">Screen Share, Remote Control And Right-Click Send</span><span>Watch With Sound</span></div>
   </div>
 </section>
 
