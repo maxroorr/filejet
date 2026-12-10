@@ -58,6 +58,7 @@
   </nav>
 
   <main id="main">
+    <div id="cloudBar"></div>
     <!-- ================= HOME ================= -->
     <section class="view on" id="v-home">
       <!-- desktop home -->
@@ -151,6 +152,9 @@
           </div>
         </div>
 
+        <div class="c-sec off-sec"><b>No Internet?</b><small>Phone ↔ PC</small></div>
+        <button class="world off-btn" id="cOffline"><span class="w-ico"><i data-i="bolt"></i></span><span><b>Offline Mode</b><small>Private hotspot — no internet, no router, full speed</small></span><i data-i="chev" class="chev"></i></button>
+
         <div class="c-sec"><b>Anywhere In The World</b><small>No Setup</small></div>
         <button class="world" id="cGlobal"><span class="w-ico"><i data-i="globe"></i></span><span><b>Global Send</b><small>Send to any city or country with a 6-letter code</small></span><i data-i="chev" class="chev"></i></button>
       </div>
@@ -178,12 +182,22 @@
           </form>
           <div id="remoteList" class="dlist"></div>
         </div>
+        <div class="card span2 off-card">
+          <div class="card-h"><i data-i="bolt"></i><div><h3>Offline Mode — No Internet, No Router</h3><p>Send between your phone and this PC with no internet at all. On the phone, open FILEJET and tap <b>Offline Mode</b> to start a private hotspot. Then join it here and scan this PC's QR from the phone. Same Wi-Fi router without internet, or USB tethering, also work automatically.</p></div></div>
+          <div class="off-form">
+            <label><span>Phone's Network</span><div class="pathrow"><select id="offSsidSel"><option value="">Searching…</option></select><button class="btn ghost" id="offRescan" type="button"><i data-i="refresh"></i>Refresh</button></div><input id="offSsidIn" placeholder="Or type the network name" hidden></label>
+            <label class="sm"><span>Password</span><input id="offPassIn" type="password" placeholder="Shown On The Phone" autocomplete="off"></label>
+            <button class="btn primary" id="offJoin" type="button"><i data-i="link"></i>Join Phone Hotspot</button>
+          </div>
+          <div class="off-foot"><div class="g-state" id="offState"><span class="dot"></span>Not Joined</div><a class="link" id="offManual">Type Network Name Instead</a></div>
+        </div>
       </div>
     </section>
 
     <!-- ================= GLOBAL ================= -->
     <section class="view" id="v-global">
-      <div class="view-h"><h2>Global Send</h2><p>Send to anyone, anywhere — different city, different country, behind any router. Just share a code.</p></div>
+      <div class="view-h"><h2>Global Send</h2><p>Send to anyone, anywhere — different city, different country, different network. If a direct link can't be made, FILEJET Cloud Relay connects you automatically.</p></div>
+      <div class="cl-ann warning" id="gOffline" hidden><span class="cl-ico"><i data-i="alert"></i></span><div class="cl-t"><b>You're Offline</b><span>Global Send needs internet. Without it, use Wi-Fi transfers or Offline Mode — they work with no internet at all.</span></div></div>
       <div class="g-grid">
         <div class="card g-card g-recv">
           <div class="g-orb"><span></span><span></span><span></span><i data-i="globe"></i></div>
@@ -275,6 +289,12 @@
           <h3>Updates</h3>
           <div class="tg"><span><b>Automatic Updates</b><small id="updAutoHint">Download and install new versions automatically</small></span><button class="switch" id="updAuto" aria-label="Automatic Updates"></button></div>
           <div class="tg"><span><b id="updTitle">FILEJET Is Up To Date</b><small id="updText">Checking for updates…</small></span><button class="btn ghost" id="updBtn"><i data-i="refresh"></i><span>Check Now</span></button></div>
+        </div>
+        <div class="card set app-only" id="helpCard">
+          <h3>Help &amp; Privacy</h3>
+          <div class="tg"><span><b>Send Feedback</b><small>Ideas, problems or praise — replies appear in the app</small></span><button class="btn ghost" id="sFeedback"><i data-i="chat"></i>Write</button></div>
+          <div class="tg"><span><b>Share Anonymous Usage Counts</b><small>Speeds and how often features are used. Never file names or contents.</small></span><button class="switch" id="sShare" aria-label="Share Anonymous Usage Counts"></button></div>
+          <div class="tg"><span><b>Delete My Cloud Data</b><small>Device <span class="mono" id="sCloudId">—</span></small></span><button class="btn ghost" id="sForget"><i data-i="trash"></i>Delete</button></div>
         </div>
         <div class="card set about">
           <img src="glyph-mono.svg" alt="" class="about-mark">

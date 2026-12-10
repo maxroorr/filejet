@@ -142,6 +142,7 @@ function upsertT(t) {
     if (cur.state === 'active' && !prev) sfx.whoosh();
     if (cur.state === 'failed') { sfx.error(); toast('Transfer Failed', `${cur.name}${cur.error ? ' — ' + cur.error : ''}`, 'err'); }
     cur._state = cur.state;
+    if (cur.state === 'done' || cur.state === 'failed') CL.track(cur);
   }
   scheduleRender();
   return cur;
@@ -284,13 +285,14 @@ const G = {
     try { this.peer && this.peer.destroy(); } catch {}
     this.emit('code', this.code);
     const peer = this.peer = new Peer('filejet-' + this.code.toLowerCase(), { debug: 0, ...(window.FILEJET_PEER || {}), config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }, { urls: 'stun:global.stun.twilio.com:3478' }] } });
-    peer.on('open', () => { this.backoff = 0; this.state('#gRecvState', 'ok', 'Ready — Waiting For Sender'); });
+    RL.listen(this.code);
+    peer.on('open', () => { this.backoff = 0; if (!this.linkedIn) this.state('#gRecvState', 'ok', 'Ready — Waiting For Sender'); });
     peer.on('connection', conn => this.wire(conn, 'in'));
-    peer.on('disconnected', () => { this.state('#gRecvState', 'wait', 'Reconnecting…'); setTimeout(() => { try { if (!peer.destroyed) peer.reconnect(); } catch {} }, Math.max(3000, this.backoff || 0)); });
+    peer.on('disconnected', () => { if (!RL.listening) this.state('#gRecvState', 'wait', 'Reconnecting…'); setTimeout(() => { try { if (!peer.destroyed) peer.reconnect(); } catch {} }, Math.max(3000, this.backoff || 0)); });
     peer.on('error', e => {
       if (e.type === 'unavailable-id') { this.newCode(); this.start(); return; }
-      if (e.type === 'peer-unavailable') { this.state('#gSendState', 'bad', 'Code Not Found — Is The Receiver Open?'); sfx.error(); return; }
-      this.state('#gRecvState', 'bad', 'Offline — Retrying…');
+      if (e.type === 'peer-unavailable') { const f = this.pendingFallback; this.pendingFallback = null; if (f && RL.enabled()) { f(); return; } this.state('#gSendState', 'bad', 'Code Not Found — Is The Receiver Open?'); sfx.error(); return; }
+      if (!RL.listening) this.state('#gRecvState', 'bad', navigator.onLine === false ? 'No Internet — Use Wi-Fi Or Offline Mode' : 'Offline — Retrying…');
       this.backoff = Math.min(60000, (this.backoff || 4000) * 2);
       setTimeout(() => { if (peer === this.peer && (peer.destroyed || peer.disconnected)) this.start(); }, this.backoff);
     });
@@ -299,32 +301,55 @@ const G = {
     this.ensure();
     code = code.toUpperCase();
     if (code === this.code) { toast('That\'s Your Own Code', 'Enter the receiver\'s code instead.', 'err'); return; }
-    const go = () => {
-      this.state('#gSendState', 'wait', 'Connecting To ' + code + '…');
-      const conn = this.peer.connect('filejet-' + code.toLowerCase(), { reliable: true, serialization: 'raw', metadata: { name: myName() } });
-      this.wire(conn, 'out', code);
-      setTimeout(() => { if (!conn.open) this.state('#gSendState', 'bad', 'Could Not Reach ' + code + ' — Try Again'); }, 20000);
+    if (CL.blocked) { this.state('#gSendState', 'bad', 'Global Send Is Blocked On This Device'); return; }
+    if (CL.cfg.maintenance || CL.cfg.flags.globalSend === false) { this.state('#gSendState', 'bad', 'Global Send Is Paused — Try Again Later'); return; }
+    if (navigator.onLine === false) { this.state('#gSendState', 'bad', 'No Internet — Use Wi-Fi Or Offline Mode'); return; }
+    CL.feature('globalSend');
+    this.state('#gSendState', 'wait', 'Connecting To ' + code + '…');
+    const att = { done: false, pj: null, rc: null };
+    this.attempt = att;
+    const win = conn => { if (att.done) return false; att.done = true; this.pendingFallback = null; for (const c of [att.pj, att.rc]) if (c && c !== conn) { c._dead = true; try { c.close(); } catch {} } return true; };
+    const viaRelay = () => {
+      if (att.done || att.rc || !RL.enabled() || this.attempt !== att) return;
+      this.state('#gSendState', 'wait', 'Connecting Through FILEJET Cloud…');
+      const rc = att.rc = RL.join(code);
+      rc.on('open', () => { if (!win(rc)) { rc._dead = true; rc.close(); } });
+      rc.on('error', m => { if (!att.done && this.attempt === att) { this.state('#gSendState', 'bad', (m && m.message) || 'Could Not Reach ' + code + ' — Try Again'); sfx.error(); } });
+      this.wire(rc, 'out', code);
     };
-    if (this.peer && this.peer.open) go(); else this.peer.once('open', go);
+    const direct = () => {
+      if (att.done || this.attempt !== att) return;
+      const pj = att.pj = this.peer.connect('filejet-' + code.toLowerCase(), { reliable: true, serialization: 'raw', metadata: { name: myName() } });
+      pj.on('open', () => { if (!win(pj)) { pj._dead = true; pj.close(); } });
+      this.pendingFallback = viaRelay;
+      this.wire(pj, 'out', code);
+      setTimeout(viaRelay, Math.max(2, +CL.cfg.relayFallbackSeconds || 8) * 1000);
+    };
+    if (this.peer && this.peer.open) direct(); else if (this.peer) this.peer.once('open', direct);
+    setTimeout(() => { if (!att.done && !(this.peer && this.peer.open)) viaRelay(); }, 3500);
+    setTimeout(() => { if (!att.done && this.attempt === att) this.state('#gSendState', 'bad', 'Could Not Reach ' + code + ' — Is The Receiver Open?'); }, 40000);
   },
   wire(conn, dir, code) {
     let peerName = (conn.metadata && conn.metadata.name) || code || 'Peer';
     let cur = null;
+    const via = () => conn.relay ? ' · Cloud Relay' : '';
     conn.on('open', () => {
+      if (conn._dead) return;
+      if (dir === 'in') this.linkedIn = (this.linkedIn || 0) + 1;
       const dc = conn.dataChannel; dc.binaryType = 'arraybuffer'; dc.bufferedAmountLowThreshold = 1 << 20;
       dc.send(JSON.stringify({ t: 'hello', name: myName() }));
       if (dir === 'out') {
         this.out = conn; sfx.link();
-        this.state('#gSendState', 'ok', 'Linked With ' + peerName);
+        this.state('#gSendState', 'ok', 'Linked With ' + peerName + via());
         $('#gDrop').hidden = false; $('#gPeerName').textContent = 'Sending to ' + peerName;
-      } else { this.state('#gRecvState', 'ok', 'Linked With ' + peerName); sfx.link(); if (!P2P.open) toast('Global Link', peerName + ' connected to you.', 'ok', 'globe'); }
+      } else { this.state('#gRecvState', 'ok', 'Linked With ' + peerName + via()); sfx.link(); CL.feature(conn.relay ? 'relayReceive' : 'globalReceive'); if (!P2P.open) toast('Global Link', peerName + ' connected to you.', 'ok', 'globe'); }
       this.emit('link', dir, peerName, conn);
     });
     conn.on('data', async data => {
       if (typeof data === 'string') {
         let m; try { m = JSON.parse(data); } catch { return; }
-        if (m.t === 'hello') { peerName = m.name || peerName; conn._peerName = peerName; this.emit('link', dir, peerName, conn); if (dir === 'out') { this.state('#gSendState', 'ok', 'Linked With ' + peerName); $('#gPeerName').textContent = 'Sending to ' + peerName; } else this.state('#gRecvState', 'ok', 'Linked With ' + peerName); }
-        else if (m.t === 'meta') { cur = await this.openSink(m, peerName); }
+        if (m.t === 'hello') { peerName = m.name || peerName; conn._peerName = peerName; this.emit('link', dir, peerName, conn); if (conn._dead) return; if (dir === 'out') { this.state('#gSendState', 'ok', 'Linked With ' + peerName + via()); $('#gPeerName').textContent = 'Sending to ' + peerName; } else this.state('#gRecvState', 'ok', 'Linked With ' + peerName + via()); }
+        else if (m.t === 'meta') { cur = await this.openSink(m, peerName, conn); }
         else if (m.t === 'end') { const s = cur; cur = null; if (s) { await s.finish(); try { conn.dataChannel.send(JSON.stringify({ t: 'ack', fid: m.fid })); } catch {} } }
         else if (m.t === 'ack') { const w = this.acks && this.acks.get(m.fid); if (w) w(); }
         else if (m.t === 'text') addMsg({ text: m.text, fromName: peerName, time: Date.now() });
@@ -333,15 +358,17 @@ const G = {
       if (cur) cur.push(data);
     });
     conn.on('close', () => {
+      if (conn._dead) return;
+      if (dir === 'in' && conn._counted !== false) { this.linkedIn = Math.max(0, (this.linkedIn || 1) - 1); conn._counted = false; }
       this.emit('unlink', dir, peerName, conn);
       if (dir === 'out') { this.out = null; $('#gDrop').hidden = true; this.state('#gSendState', 'bad', 'Disconnected'); }
       else this.state('#gRecvState', 'ok', 'Ready — Waiting For Sender');
       for (const t of T.values()) if (t.global && t.state === 'active' && t.gconn === conn) upsertT({ id: t.id, state: 'failed', error: 'Link Lost' });
     });
-    conn.on('error', () => { if (dir === 'out') this.state('#gSendState', 'bad', 'Connection Error'); });
+    conn.on('error', () => { if (dir === 'out' && !conn._dead && this.out === conn) this.state('#gSendState', 'bad', 'Connection Error'); });
   },
-  async openSink(m, peerName) {
-    const t = upsertT({ id: 'g' + m.fid, dir: 'in', name: m.name, size: m.size, done: 0, state: 'active', peer: peerName + (P2P.open ? '' : ' (Global)'), global: true, cancel: false });
+  async openSink(m, peerName, conn) {
+    const t = upsertT({ id: 'g' + m.fid, dir: 'in', name: m.name, size: m.size, done: 0, state: 'active', peer: peerName + (P2P.open ? '' : conn && conn.relay ? ' (Cloud)' : ' (Global)'), global: true, relay: !!(conn && conn.relay), p2p: P2P.open, cancel: false });
     let queue = Promise.resolve(), buf = [], bufLen = 0, written = 0;
     const FLUSH = 4 << 20;
     let sink;
@@ -379,10 +406,12 @@ const G = {
     this.acks = this.acks || new Map();
     for (const f of files) {
       const fid = rid(8);
-      const t = upsertT({ id: 'g' + fid, dir: 'out', name: f.name, size: f.size, done: 0, state: 'active', peer: conn._peerName || 'Receiver', global: true, gconn: conn });
+      const t = upsertT({ id: 'g' + fid, dir: 'out', name: f.name, size: f.size, done: 0, state: 'active', peer: conn._peerName || 'Receiver', global: true, gconn: conn, relay: !!conn.relay, p2p: P2P.open });
+      const lim = (+CL.cfg.relayMaxMB || 4096) * 1048576;
+      if (conn.relay && f.size > lim) { upsertT({ id: t.id, state: 'failed', error: 'Too Big For Cloud Relay (Max ' + fmtB(lim) + ')' }); continue; }
       let stop = false; t.onCancel = () => { stop = true; };
       dc.send(JSON.stringify({ t: 'meta', fid, name: f.name, size: f.size, rel: f.webkitRelativePath || '' }));
-      const READ = 2 << 20, PIECE = 64 << 10;
+      const READ = 2 << 20, PIECE = conn.relay ? 256 << 10 : 64 << 10;
       let off = 0, last = 0;
       try {
         while (off < f.size && !stop) {
@@ -414,6 +443,7 @@ const P2P = {
   open: false, mode: null, since: 0, linked: null,
   url(code) { return 'https://filejet.nexorallc.co/get#g=' + code; },
   show(mode) {
+    CL.feature(mode === 'recv' ? 'phoneToPhoneReceive' : 'phoneToPhoneSend');
     this.mode = mode; this.open = true; this.since = Date.now(); this.linked = null;
     $('#p2pTitle').textContent = mode === 'recv' ? 'Receive' : 'Send';
     $('#p2pRecv').hidden = mode !== 'recv'; $('#p2pSend').hidden = mode !== 'send';
@@ -655,6 +685,7 @@ async function desktopInit() {
   });
   // IP connect
   $('#ipForm').onsubmit = async e => {
+    CL.feature('connectByIp');
     e.preventDefault();
     const btn = e.submitter; btn.disabled = true;
     try {
@@ -1046,6 +1077,7 @@ async function localSubnets() {
   return [...subs];
 }
 async function openRadar() {
+  CL.feature('radar');
   const ov = $('#radar'); ov.hidden = false; $('#radarBlips').innerHTML = ''; $('#radarList').innerHTML = ''; $('#radarText').textContent = 'Scanning your Wi-Fi for FILEJET PCs…';
   let open = true; const found = new Map();
   $$('[data-close]', ov).forEach(b => b.onclick = () => { open = false; ov.hidden = true; });
@@ -1086,6 +1118,7 @@ function addBlip(d, n) {
   el.querySelector('.btn').onclick = doKnock; b.onclick = doKnock;
 }
 function ipSheet() {
+  CL.feature('connectByIp');
   modal(`<div class="sheet-h"><b>Connect By IP</b><button class="mini" data-close>${icon('x')}</button></div>
     <p class="muted" style="margin:0 0 14px;line-height:1.5">Works on the same Wi-Fi with the PC's local IP — and from another city or country with its public IP (port forwarded) or a VPN IP. No router access? Use Global Code.</p>
     <label class="field"><span>IP Address Or Host</span><input id="iHost" placeholder="192.168.1.5" autocomplete="off" value="${esc(C.recent ? C.recent.host : '')}"></label>
@@ -1129,6 +1162,7 @@ function clientInit() {
   if (isNative && Cap.Plugins.App) Cap.Plugins.App.addListener('backButton', () => { if (!$('#scanner').hidden) closeScanner(); else if (!$('#modal').hidden) $('#modal').hidden = true; else if (!$('#radar').hidden) $('#radar').hidden = true; else if (view !== 'home') go('home'); else Cap.Plugins.App.minimizeApp && Cap.Plugins.App.minimizeApp(); });
 }
 async function clientText(t) {
+  CL.feature('chat');
   if (G.out && view === 'global') { G.out.dataChannel.send(JSON.stringify({ t: 'text', text: t })); addMsg({ text: t, me: true }); return; }
   if (!C.conn) return toast('Not Connected', 'Connect to your PC first.', 'err');
   try { await api('/api/text', { text: t }); addMsg({ text: t, me: true, time: Date.now() }); sfx.pop(); } catch (e) { toast('Not Sent', e.message, 'err'); }
@@ -1155,6 +1189,7 @@ function hostSignal(g) {
 }
 async function tuneSender(pc) { try { const sd = pc.getSenders().find(x => x.track && x.track.kind === 'video'); const p = sd.getParameters(); p.encodings = p.encodings && p.encodings.length ? p.encodings : [{}]; p.encodings[0].maxBitrate = 8000000; p.encodings[0].maxFramerate = 30; p.degradationPreference = 'maintain-resolution'; await sd.setParameters(p); } catch {} }
 function screenPrompt(g) {
+  CL.feature(g.msg && g.msg.control ? 'remoteControlRequest' : 'screenShareRequest');
   const wantsCtl = !!(g.msg && g.msg.control) && D.settings.allowControl;
   sfx.knock();
   modal(`<div class="knock-art">${icon(wantsCtl ? 'mouse' : 'monitor')}</div><h3 class="c">${esc(g.fromName)} Wants ${wantsCtl ? 'To Control Your PC' : 'To View Your Screen'}</h3>
@@ -1217,6 +1252,7 @@ function viewerMode() {
   const m = $('#vMode'); m.textContent = on ? 'Remote Control' : 'View Only'; m.classList.toggle('on', on);
 }
 async function requestScreen(control) {
+  CL.feature(control ? 'remoteControl' : 'screenShare');
   if (!C.conn) { toast('Not Connected', 'Connect to your PC first.', 'err'); return; }
   viewerClose(false);
   V.wantCtl = control; V.control = control; V.granted = false; V.req = Math.random().toString(36).slice(2, 10);
@@ -1348,6 +1384,299 @@ function sendPicker(paths) {
 }
 
 // =====================================================================
+// FILEJET CLOUD — Cloud Relay (any two networks), check-ins, announcements,
+// messages from the FILEJET team, feedback and anonymous usage counts.
+// File names and file contents are never sent; Cloud Relay only passes bytes through.
+// =====================================================================
+const CLOUD = 'https://filejet-admin.nexorallc.co';
+const CL = {
+  on: isDesktop || isNative,
+  cfg: Object.assign({ flags: {}, relayFallbackSeconds: 8, relayMaxMB: 4096, heartbeatMinutes: 360 }, LS.get('ccfg', {})),
+  q: LS.get('cq', []), blocked: LS.get('cblocked', false), outdated: false, timer: 0, agg: new Map(), errs: 0,
+  get id() { let v = LS.get('cid', null); if (!v) { v = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 56]).join(''); LS.set('cid', v); } return v; },
+  get share() { return LS.get('telemetry', true) !== false; },
+  set share(v) { LS.set('telemetry', !!v); },
+  version() { return (isDesktop ? D.version : UPD.cur) || ''; },
+  async post(path, body) {
+    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 15000);
+    try { const r = await fetch(CLOUD + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal }); const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'HTTP ' + r.status); e.status = r.status; throw e; } return j; }
+    finally { clearTimeout(tm); }
+  },
+  async sys() {
+    if (isDesktop) { try { return await beam.invoke('sysinfo'); } catch { return {}; } }
+    const ua = navigator.userAgent, m = ua.match(/Android ([\d.]+);\s*([^;)]+?)(?:\s+Build|\))/);
+    const c = navigator.connection || {};
+    return { os: m ? 'Android ' + m[1] : 'Android', model: m ? m[2].trim() : '', net: navigator.onLine === false ? 'offline' : c.type || c.effectiveType || '' };
+  },
+  async hello(start) {
+    if (!this.on || navigator.onLine === false) return;
+    const s = await this.sys(), share = this.share;
+    try {
+      const r = await this.post('/v1/hello', { id: this.id, platform: isDesktop ? 'windows' : 'android', version: this.version(), telemetry: share, start: !!start,
+        name: share ? myName() : '', os: share ? s.os : '', model: share ? s.model : '', net: share ? s.net : '', lang: share ? navigator.language : '' });
+      this.apply(r); this.flush();
+    } catch (e) { console.warn('cloud hello', e.message); }
+  },
+  apply(r) {
+    this.cfg = Object.assign({}, this.cfg, r.config || {}); LS.set('ccfg', this.cfg);
+    this.blocked = !!r.blocked; LS.set('cblocked', this.blocked); this.blockReason = r.blockReason || '';
+    this.outdated = !!r.outdated;
+    const f = this.cfg.flags || {};
+    for (const k of ['globalSend', 'relay', 'phoneToPhone', 'offlineMode', 'screenShare', 'remoteControl', 'chat', 'feedback']) document.body.classList.toggle('no-' + k, f[k] === false);
+    document.body.classList.toggle('cloud-blocked', this.blocked);
+    this.banners(r.announcements || []);
+    for (const m of r.messages || []) this.inbox.push({ kind: 'msg', ...m });
+    for (const m of r.replies || []) this.inbox.push({ kind: 'reply', ...m });
+    if (this.outdated && !this.toldOutdated) { this.toldOutdated = true; this.inbox.unshift({ kind: 'outdated' }); }
+    this.showInbox();
+    if (this.blocked) RL.stop(); else if (G.started && !RL.ws) RL.listen(G.code);
+  },
+  inbox: [], inboxOpen: false,
+  showInbox() {
+    if (this.inboxOpen || !this.inbox.length || !$('#modal').hidden) { if (this.inbox.length && !this.inboxOpen) setTimeout(() => this.showInbox(), 4000); return; }
+    const m = this.inbox.shift(); this.inboxOpen = true;
+    const done = () => { this.inboxOpen = false; setTimeout(() => this.showInbox(), 400); };
+    let html;
+    if (m.kind === 'outdated') html = `<div class="sheet-h"><b>Please Update FILEJET</b></div><p class="lead">${esc(this.cfg.forceUpdateMessage || 'This version is no longer supported.')}</p><div class="acts"><button class="btn" data-close>Later</button><button class="btn primary" id="clAct">${icon('download')}<span>Get The Update</span></button></div>`;
+    else if (m.kind === 'reply') html = `<div class="sheet-h"><b>Reply From The FILEJET Team</b><button class="mini" data-close>${icon('x')}</button></div><p class="muted small">You wrote: “${esc(String(m.text).slice(0, 160))}${String(m.text).length > 160 ? '…' : ''}”</p><div class="cl-reply">${linkify(m.reply)}</div><div class="acts"><button class="btn primary" data-close>Got It</button></div>`;
+    else html = `<div class="sheet-h"><b>${esc(m.title || 'Message From FILEJET')}</b><button class="mini" data-close>${icon('x')}</button></div><div class="cl-reply">${linkify(m.text)}</div><div class="acts"><button class="btn primary" data-close>OK</button></div>`;
+    modal(html, { onMount: (b, close) => {
+      const obs = new MutationObserver(() => { if ($('#modal').hidden) { obs.disconnect(); done(); } }); obs.observe($('#modal'), { attributes: true, attributeFilter: ['hidden'] });
+      const a = $('#clAct', b); if (a) a.onclick = () => { close(); if (isDesktop || isNative) { go('settings'); UPD.check(true); } else openUrl(this.cfg.downloadUrl || 'https://filejet.nexorallc.co/download.html'); };
+    } });
+    sfx.pop();
+    if (m.kind === 'msg') this.event('msgread', '', { id: m.id }, true);
+  },
+  banners(list) {
+    const bar = $('#cloudBar'); if (!bar) return;
+    const gone = new Set(LS.get('annGone', []));
+    const items = [];
+    if (this.blocked) items.push({ id: 'blk', level: 'critical', title: 'Cloud Features Are Blocked On This Device', text: this.blockReason || 'Global Send and Cloud Relay are turned off for this device. Wi-Fi and Offline transfers still work.', dismissible: 0 });
+    if (this.cfg.maintenance) items.push({ id: 'mnt', level: 'warning', title: 'Global Send Maintenance', text: this.cfg.maintenanceMessage, dismissible: 0 });
+    for (const a of list) if (!(a.dismissible && gone.has(a.id))) items.push(a);
+    bar.innerHTML = items.map(a => `<div class="cl-ann ${esc(a.level || 'info')}" data-a="${esc(a.id)}"><span class="cl-ico">${icon(a.level === 'critical' || a.level === 'warning' ? 'alert' : 'bolt')}</span><div class="cl-t"><b>${esc(a.title)}</b>${a.text ? `<span>${linkify(a.text)}</span>` : ''}</div>${a.link ? `<button class="btn small" data-al="${esc(a.link)}">${esc(a.link_label || 'Open')}</button>` : ''}${a.dismissible ? `<button class="mini" data-ax title="Close">${icon('x')}</button>` : ''}</div>`).join('');
+    $$('.cl-ann', bar).forEach(el => {
+      const id = el.dataset.a, num = +id;
+      if (num && !this.seen?.has(num)) { (this.seen = this.seen || new Set()).add(num); this.event('ann', '', { id: num }, true); }
+      const l = $('[data-al]', el); if (l) l.onclick = () => { openUrl(l.dataset.al); if (num) this.event('ann', '', { id: num, click: 1 }, true); };
+      const x = $('[data-ax]', el); if (x) x.onclick = () => { gone.add(num); LS.set('annGone', [...gone].slice(-50)); el.remove(); sfx.tap(); };
+    });
+  },
+  event(type, name, data, always) {
+    if (!this.on || (!always && !this.share)) return;
+    this.q.push({ type, name: name || '', t: Date.now(), data: data || {} });
+    if (this.q.length > 400) this.q.splice(0, this.q.length - 400);
+    LS.set('cq', this.q);
+    clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), 15000);
+  },
+  feature(name) { this.event('feature', name); },
+  async flush() {
+    if (!this.on || !this.q.length || navigator.onLine === false || this.flushing) return;
+    this.flushing = true;
+    const batch = this.q.slice(0, 150);
+    try { await this.post('/v1/events', { id: this.id, events: batch }); this.q.splice(0, batch.length); LS.set('cq', this.q); if (this.q.length) setTimeout(() => this.flush(), 2000); }
+    catch (e) { if (e.status === 409) setTimeout(() => this.hello(), 1000); }
+    finally { this.flushing = false; }
+  },
+  // one report per batch of files (a folder of 500 photos is one row, not 500)
+  track(t) {
+    if (!this.on || !['done', 'failed'].includes(t.state) || t._cl) return;
+    t._cl = true;
+    const method = t.relay ? 'relay' : t.global ? (t.p2p ? 'p2p' : 'global') : String(t.id).startsWith('x') ? 'ip' : OFF.active() ? 'offline' : 'lan';
+    const kind = { img: 'image', vid: 'video', aud: 'audio', doc: 'document', zip: 'archive', app: 'app', oth: 'other' }[ftype(t.name).g];
+    const key = method + '|' + t.dir;
+    const a = this.agg.get(key) || { method, dir: t.dir, files: 0, size: 0, start: t.created || Date.now(), ok: true, error: '', kinds: {} };
+    a.files++; a.size += t.size || 0; a.start = Math.min(a.start, t.created || Date.now()); a.kinds[kind] = (a.kinds[kind] || 0) + 1;
+    if (t.state === 'failed') { a.ok = false; a.error = a.error || String(t.error || 'Failed').slice(0, 120); }
+    clearTimeout(a.timer); this.agg.set(key, a);
+    a.timer = setTimeout(() => {
+      this.agg.delete(key);
+      const top = Object.entries(a.kinds).sort((x, y) => y[1] - x[1])[0];
+      this.event('transfer', '', { method: a.method, dir: a.dir, files: a.files, size: a.size, ms: Date.now() - a.start - 4000, ok: a.ok, error: a.error || undefined, kind: a.files > 1 && Object.keys(a.kinds).length > 1 ? 'mixed' : top && top[0] });
+    }, 4000);
+  },
+  error(msg, stack, where) {
+    if (!this.on || this.errs > 25) return; this.errs++;
+    this.event('error', '', { message: String(msg || '').slice(0, 300), stack: String(stack || '').slice(0, 2000), where: where || 'ui' });
+  },
+  async feedback(kind, rating, text, email) { return this.post('/v1/feedback', { id: this.id, kind, rating, text, email, version: this.version(), platform: isDesktop ? 'windows' : 'android' }); },
+  async forget() { await this.post('/v1/forget', { id: this.id }); LS.set('cid', null); LS.set('cq', []); this.q = []; },
+  start() {
+    if (!this.on) return;
+    document.body.classList.add('is-app');
+    addEventListener('error', e => this.error(e.message, e.error && e.error.stack, 'ui'));
+    addEventListener('unhandledrejection', e => { const r = e.reason || {}; this.error(r.message || String(r), r.stack, 'promise'); });
+    addEventListener('online', () => { this.hello(); if (G.started && !RL.listening) RL.listen(G.code); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.flush(); else if (Date.now() - (this.last || 0) > 30 * 60e3) { this.last = Date.now(); this.hello(); } });
+    setTimeout(() => { this.last = Date.now(); this.hello(true); }, 2500);
+    const beat = () => setTimeout(() => { this.last = Date.now(); this.hello().finally(beat); }, Math.max(15, +this.cfg.heartbeatMinutes || 360) * 60e3);
+    beat();
+    this.banners([]);
+    this.settingsUI();
+  },
+  settingsUI() {
+    const sw = $('#sShare'); if (!sw) return;
+    const paint = () => sw.classList.toggle('on', this.share); paint();
+    sw.onclick = () => { this.share = !this.share; paint(); sfx.tick(); this.hello(); toast(this.share ? 'Thank You' : 'Usage Reports Off', this.share ? 'Anonymous counts help us make FILEJET faster.' : 'FILEJET will only check for messages and updates.', 'ok'); };
+    $('#sFeedback').onclick = () => this.feedbackSheet();
+    $('#sForget').onclick = () => modal(`<div class="sheet-h"><b>Delete My Cloud Data?</b><button class="mini" data-close>${icon('x')}</button></div><p class="lead">This erases this device's usage counts, feedback and messages from FILEJET Cloud. Your files are never stored there.</p><div class="acts"><button class="btn" data-close>Cancel</button><button class="btn primary" id="fgGo">Delete</button></div>`, { onMount: (b, close) => { $('#fgGo', b).onclick = async () => { try { await this.forget(); close(); toast('Cloud Data Deleted', 'This device starts fresh.', 'ok'); } catch (e) { toast('Could Not Delete', e.message, 'err'); } }; } });
+    $('#sCloudId').textContent = this.id.slice(0, 8).toUpperCase();
+  },
+  feedbackSheet() {
+    let rating = 0, kind = 'feedback';
+    modal(`<div class="sheet-h"><b>Send Feedback</b><button class="mini" data-close>${icon('x')}</button></div>
+      <p class="lead">Tell the FILEJET team anything — ideas, problems or praise. Replies appear right here in the app.</p>
+      <div class="seg-pills" id="fbKind"><button class="on" data-k="feedback">Feedback</button><button data-k="bug">Problem</button><button data-k="idea">Idea</button></div>
+      <div class="stars" id="fbStars">${[1, 2, 3, 4, 5].map(n => `<button data-n="${n}" aria-label="${n} Stars">★</button>`).join('')}</div>
+      <textarea id="fbText" rows="5" maxlength="4000" placeholder="Write your message…"></textarea>
+      <input id="fbMail" type="email" placeholder="Email (Optional, For A Reply By Email)" style="margin-top:10px">
+      <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn primary" id="fbSend">${icon('send')}<span>Send</span></button></div>`, {
+      onMount: (b, close) => {
+        $$('#fbKind button', b).forEach(x => x.onclick = () => { kind = x.dataset.k; $$('#fbKind button', b).forEach(y => y.classList.toggle('on', y === x)); sfx.tick(); });
+        $$('#fbStars button', b).forEach(x => x.onclick = () => { rating = +x.dataset.n; $$('#fbStars button', b).forEach(y => y.classList.toggle('on', +y.dataset.n <= rating)); sfx.tick(); });
+        $('#fbSend', b).onclick = async () => {
+          const t = $('#fbText', b).value.trim(); if (t.length < 2) { toast('Write A Message First', '', 'err'); return; }
+          $('#fbSend', b).disabled = true;
+          try { await this.feedback(kind, rating, t, $('#fbMail', b).value.trim()); close(); toast('Sent — Thank You!', 'The FILEJET team will read it soon.', 'ok'); sfx.chime(); }
+          catch (e) { $('#fbSend', b).disabled = false; toast('Could Not Send', navigator.onLine === false ? 'Connect to the internet and try again.' : e.message, 'err'); }
+        };
+      }
+    });
+  }
+};
+
+// Cloud Relay socket that looks like a PeerJS DataConnection, so Global Send code works unchanged
+class RelayConn {
+  constructor(ws, metadata) {
+    this.ws = ws; ws.binaryType = 'arraybuffer'; this.metadata = metadata || {}; this.open = false; this.relay = true; this._h = {};
+    const self = this; let lowFn = null, lowTimer = 0;
+    this.dataChannel = {
+      binaryType: 'arraybuffer', bufferedAmountLowThreshold: 1 << 20,
+      send(d) { ws.send(d); },
+      get bufferedAmount() { return ws.bufferedAmount; },
+      get readyState() { return ws.readyState === 1 && self.open ? 'open' : ws.readyState === 0 ? 'connecting' : 'closed'; },
+      get onbufferedamountlow() { return lowFn; },
+      set onbufferedamountlow(f) { lowFn = f; clearInterval(lowTimer); if (f) lowTimer = setInterval(() => { if (ws.bufferedAmount <= this.bufferedAmountLowThreshold || ws.readyState !== 1) { clearInterval(lowTimer); const g = lowFn; lowFn = null; g && g(); } }, 15); }
+    };
+    ws.onmessage = e => {
+      if (typeof e.data === 'string' && e.data.startsWith('{"_r"')) {
+        let m; try { m = JSON.parse(e.data); } catch { return; }
+        if (m._r === 'ready' && !this.open) { this.open = true; this.emit('open'); }
+        else if (m._r === 'error') { this.err = m; this.emit('error', m); }
+        return;
+      }
+      this.emit('data', e.data);
+    };
+    ws.onclose = () => { const was = this.open; this.open = false; if (was || !this.closed) { this.closed = true; this.emit('close'); } };
+    ws.onerror = () => this.emit('error', { message: navigator.onLine === false ? 'No Internet Connection' : 'Cloud Relay Unreachable' });
+  }
+  on(ev, f) { (this._h[ev] = this._h[ev] || []).push(f); return this; }
+  emit(ev, ...a) { for (const f of this._h[ev] || []) { try { f(...a); } catch (e) { console.warn(e); } } }
+  close() { try { this.ws.close(); } catch {} }
+}
+const RL = {
+  ws: null, code: null, listening: false, back: 2000, pinger: 0,
+  enabled() { return !CL.blocked && !CL.cfg.maintenance && CL.cfg.flags.relay !== false && navigator.onLine !== false; },
+  url(kind, code, q = {}) { const u = new URL(CLOUD.replace(/^http/, 'ws') + '/v1/relay/' + kind + '/' + code); if (CL.on) u.searchParams.set('d', CL.id); for (const [k, v] of Object.entries(q)) u.searchParams.set(k, v); return u.toString(); },
+  stop() { this.code = null; this.listening = false; clearInterval(this.pinger); if (this.ws) { const w = this.ws; this.ws = null; try { w.close(); } catch {} } },
+  listen(code) {
+    if (!code) return;
+    if (this.ws && this.code === code) return;
+    this.stop(); if (!this.enabled()) return;
+    this.code = code;
+    let ws; try { ws = this.ws = new WebSocket(this.url('host', code)); } catch { return; }
+    ws.onmessage = e => {
+      if (typeof e.data !== 'string') return;
+      let m; try { m = JSON.parse(e.data); } catch { return; }
+      if (m._r === 'listening') { this.listening = true; this.back = 2000; if (!G.linkedIn && G.peer && !G.peer.open) G.state('#gRecvState', 'ok', 'Ready — Waiting For Sender'); }
+      else if (m._r === 'join') this.accept(m.sid, m.name);
+    };
+    clearInterval(this.pinger); this.pinger = setInterval(() => { try { ws.readyState === 1 && ws.send('{"ping":1}'); } catch {} }, 50000);
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.ws = null; this.listening = false; clearInterval(this.pinger);
+      const c = this.code; this.back = Math.min(60000, this.back * 2);
+      setTimeout(() => { if (this.code === c && !this.ws) { this.code = null; this.listen(c); } }, this.back);
+    };
+  },
+  accept(sid, name) {
+    const rc = new RelayConn(new WebSocket(this.url('session', this.code, { sid })), { name: name || 'Sender' });
+    G.wire(rc, 'in');
+  },
+  join(code) { return new RelayConn(new WebSocket(this.url('join', code, { name: myName() })), { name: code }); }
+};
+
+// =====================================================================
+// OFFLINE MODE — no internet, no router. The phone makes a private hotspot,
+// the PC joins it, and the normal Wi-Fi engine moves files at full speed.
+// =====================================================================
+const OFF = {
+  hs: null, plug: null,
+  active() { return navigator.onLine === false || !!this.hs || !!this.joined; },
+  P() { return this.plug || (this.plug = isNative ? (Cap.registerPlugin ? Cap.registerPlugin('OfflineHotspot') : Cap.Plugins.OfflineHotspot) : null); },
+  wifiQR(h) { const e = s => String(s).replace(/([\;,:"])/g, '\\$1'); return `WIFI:T:WPA;S:${e(h.ssid)};P:${e(h.password)};;`; },
+  phoneSheet() {
+    CL.feature('offlineMode');
+    const draw = (b) => {
+      const h = this.hs;
+      $('#offBody', b).innerHTML = h ? `
+        <div class="off-net"><small>Network Name</small><b class="mono" id="offSsid">${esc(h.ssid)}</b><small>Password</small><b class="mono" id="offPass">${esc(h.password)}</b></div>
+        <canvas id="offQR" class="g-qr"></canvas>
+        <ol class="off-steps"><li>On your PC, open <b>FILEJET → Devices → Offline Mode</b>, choose <b>${esc(h.ssid)}</b> and type the password.</li><li>Tap <b>Scan Your PC's QR</b> below and point at the PC.</li><li>Send anything — no internet used.</li></ol>
+        <div class="acts"><button class="btn" id="offStop">Stop Hotspot</button><button class="btn primary" id="offScan">${icon('scan')}<span>Scan Your PC's QR</span></button></div>`
+        : `<ol class="off-steps"><li>This phone creates a private Wi-Fi hotspot — no SIM data or router needed.</li><li>Your PC joins it from <b>FILEJET → Devices → Offline Mode</b>.</li><li>Then send files at full Wi-Fi speed.</li></ol>
+        <p class="muted small">Android may ask for Location or Nearby Devices permission — it's needed to start a hotspot. Location must be switched on.</p>
+        <div class="acts"><button class="btn" data-close>Close</button><button class="btn primary" id="offStart">${icon('bolt')}<span>Start Offline Hotspot</span></button></div>`;
+      paintIcons(b);
+      if (h) { drawQR($('#offQR', b), this.wifiQR(h)); $('#offStop', b).onclick = async () => { await this.stop(); draw(b); }; $('#offScan', b).onclick = () => { $('#modal').hidden = true; openScanner('pc'); }; $('#offSsid', b).onclick = () => copyText(h.ssid); $('#offPass', b).onclick = () => copyText(h.password); }
+      else $('#offStart', b).onclick = async e => { e.target.closest('button').disabled = true; await this.start(); draw(b); };
+    };
+    modal(`<div class="sheet-h"><b>Offline Mode</b><button class="mini" data-close>${icon('x')}</button></div><p class="lead">Send files between this phone and a PC with no internet at all.</p><div id="offBody"></div>`, { onMount: b => draw(b) });
+  },
+  async start() {
+    const P = this.P(); if (!P) { toast('Offline Mode Needs The App', 'Install the FILEJET Android app to start a hotspot.', 'err'); return; }
+    try { this.hs = await P.start(); sfx.link(); toast('Offline Hotspot On', this.hs.ssid, 'ok', 'bolt'); }
+    catch (e) {
+      const m = String(e && (e.message || e.code) || e);
+      const why = /PERMISSION/.test(m) ? 'Allow the permission so Android can start the hotspot.' : /LOCATION/.test(m) ? 'Switch on Location in quick settings, then try again.' : /FAILED_3|INCOMPATIBLE/.test(m) ? 'Turn off your normal hotspot first, then try again.' : /FAILED_4|DISALLOWED/.test(m) ? 'This phone does not allow app hotspots. Use your normal hotspot from Settings instead, and connect the PC to it.' : /FAILED_1|CHANNEL/.test(m) ? 'No free Wi-Fi channel. Switch Wi-Fi off and on, then try again.' : 'Use your phone\'s normal hotspot from Settings instead, and connect the PC to it — FILEJET works the same way.';
+      toast('Could Not Start Hotspot', why, 'err');
+    }
+  },
+  async stop() { try { await this.P().stop(); } catch {} this.hs = null; },
+  desktopInit() {
+    const sel = $('#offSsidSel'), btn = $('#offJoin'), st = $('#offState'); if (!sel) return;
+    const scan = async () => {
+      $('#offRescan').disabled = true;
+      try { const r = await beam.invoke('wifi:scan'); const nets = r.networks || []; sel.innerHTML = nets.length ? nets.map(n => `<option>${esc(n)}</option>`).join('') : '<option value="">No Networks Found — Tap Refresh</option>'; const pref = nets.find(n => /^(AndroidShare|DIRECT-|AndroidAP)/i.test(n)); if (pref) sel.value = pref; if (r.current) st.innerHTML = `<span class="dot"></span>Connected To ${esc(r.current)}`; }
+      catch (e) { sel.innerHTML = '<option value="">Wi-Fi Unavailable</option>'; }
+      $('#offRescan').disabled = false;
+    };
+    $('#offRescan').onclick = () => { sfx.tick(); scan(); };
+    btn.onclick = async () => {
+      const ssid = sel.value || $('#offSsidIn').value.trim(), password = $('#offPassIn').value;
+      if (!ssid) { toast('Choose The Phone\'s Network', 'Start Offline Mode on the phone first, then tap Refresh.', 'err'); return; }
+      btn.disabled = true; st.className = 'g-state wait'; st.innerHTML = `<span class="dot"></span>Joining ${esc(ssid)}…`;
+      CL.feature('offlineJoin');
+      try {
+        await beam.invoke('wifi:join', { ssid, password });
+        this.joined = ssid; st.className = 'g-state ok'; st.innerHTML = `<span class="dot"></span>Connected To ${esc(ssid)} — Now Scan This PC's QR From The Phone`;
+        sfx.link(); toast('Joined ' + ssid, 'Scan the QR on the Send page with your phone.', 'ok', 'bolt');
+        setTimeout(async () => { D.ips = await beam.invoke('ips'); D.ipIdx = 0; renderPair(); go('home'); }, 1500);
+      } catch (e) { st.className = 'g-state bad'; st.innerHTML = `<span class="dot"></span>${esc(cleanErr(e))}`; sfx.error(); }
+      btn.disabled = false;
+    };
+    $('#offManual').onclick = () => { const m = $('#offSsidIn'); m.hidden = !m.hidden; if (!m.hidden) m.focus(); };
+    scan();
+  }
+};
+function netBadge() {
+  const off = navigator.onLine === false;
+  document.body.classList.toggle('is-offline', off);
+  const g = $('#gOffline'); if (g) g.hidden = !off;
+}
+addEventListener('online', netBadge); addEventListener('offline', netBadge);
+
+// =====================================================================
 // BOOT
 // =====================================================================
 let hero = null;
@@ -1362,6 +1691,9 @@ async function boot() {
   renderT();
   setTimeout(() => G.ensure(), 1500);
   UPD.init();
+  CL.start(); netBadge();
+  if (isDesktop) OFF.desktopInit();
+  else { const ob = $('#cOffline'); if (ob) ob.onclick = () => OFF.phoneSheet(); if (!isNative && ob) ob.hidden = true; }
   setTimeout(() => { document.body.classList.remove('booting'); setTimeout(() => { const sp = $('#splash'); sp && sp.remove(); }, 700); }, 900);
 }
 if (isDesktop) {

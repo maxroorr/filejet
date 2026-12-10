@@ -34,13 +34,22 @@
 </tr>
 </table>
 
-Also included: **Phone To Phone** with a QR code · **Clipboard & Chat** for links, OTPs and notes · **Radar** to find PCs on your Wi-Fi · **Connect By IP** for a PC in another city · **No App Needed**, any phone can send from its browser after scanning the QR · **You Approve Every Device** with a PIN or a tap.
+Also included: **Offline Mode** with no internet · **Cloud Relay** when networks block direct links · **Phone To Phone** with a QR code · **Clipboard & Chat** for links, OTPs and notes · **Radar** to find PCs on your Wi-Fi · **Connect By IP** for a PC in another city · **No App Needed**, any phone can send from its browser after scanning the QR · **You Approve Every Device** with a PIN or a tap.
 
 ## Start In Three Steps
 
 <img src="docs/readme/steps.png" width="100%" alt="1. Install on your PC. 2. Scan the QR. 3. Send anything.">
 
-## What's New In 1.4
+## What's New In 1.5
+
+| | |
+|---|---|
+| **Works Across Any Two Networks** | Global Send now tries a direct link first and, if a strict mobile network or router blocks it, connects automatically through **FILEJET Cloud Relay**. Your files pass straight through and are never stored. |
+| **Offline Mode** | No internet and no router? Tap **Offline Mode** on the phone to start a private hotspot, join it from the PC (Devices → Offline Mode), scan the QR and send at full Wi-Fi speed. |
+| **Help & Privacy** | Send feedback from Settings and get replies inside the app. Choose whether to share anonymous usage counts, or delete this device's cloud data any time. |
+| **News From The Team** | Announcements, update notices and messages from the FILEJET team appear right in the app. |
+
+## In 1.4
 
 ▶ **[Watch the full tutorial](https://filejet.nexorallc.co/assets/filejet-tutorial.mp4)** (67 seconds): Phone To PC, PC To Phone, PC To PC and Phone To Phone.
 

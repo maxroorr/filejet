@@ -319,6 +319,63 @@ ipcMain.handle('clip:read', () => clipboard.readText());
 ipcMain.handle('history:clear', () => { history = []; writeJSON(HISTORY_FILE, history); return history; });
 ipcMain.handle('ips', () => localIPs());
 
+// ---------------- system info for FILEJET Cloud (no personal files, no paths) ----------------
+ipcMain.handle('sysinfo', () => {
+  let osName = os.type() + ' ' + os.release();
+  if (process.platform === 'win32') { const build = +(os.release().split('.')[2] || 0); const ed = (os.version() || '').replace(/^Windows \d+\s*/, ''); osName = (build >= 22000 ? 'Windows 11' : 'Windows 10') + (ed ? ' ' + ed : '') + ' (' + build + ')'; }
+  const cpu = (os.cpus()[0] || {}).model || '';
+  const ram = Math.round(os.totalmem() / 1073741824) + ' GB RAM';
+  const ip = localIPs().find(x => !x.virtual) || {};
+  const net = /wi-?fi|wlan|wireless/i.test(ip.name || '') ? 'wifi' : /ethernet|eth|lan/i.test(ip.name || '') ? 'ethernet' : ip.name ? 'other' : 'offline';
+  return { os: osName, model: (cpu.replace(/\s+/g, ' ').trim() + ' · ' + ram).slice(0, 80), net };
+});
+
+// ---------------- Offline Mode: join the phone's private hotspot ----------------
+function netsh(args, timeout = 15000) {
+  return new Promise((resolve, reject) => {
+    if (process.platform !== 'win32') { reject(new Error('Offline Mode Joining Works On Windows')); return; }
+    execFile('netsh', args, { windowsHide: true, timeout, encoding: 'utf8' }, (err, out, errOut) => err ? reject(new Error((out || errOut || err.message).trim().split(/\r?\n/).pop())) : resolve(out || ''));
+  });
+}
+async function wifiIface() {
+  const out = await netsh(['wlan', 'show', 'interfaces']);
+  const get = k => { const m = out.match(new RegExp('^\\s*' + k + '\\s*:\\s*(.+)$', 'mi')); return m ? m[1].trim() : ''; };
+  return { state: get('State'), ssid: get('SSID'), name: get('Name') };
+}
+ipcMain.handle('wifi:scan', async () => {
+  try { await netsh(['wlan', 'show', 'networks']).catch(() => {}); } catch {}
+  await new Promise(r => setTimeout(r, 600));
+  const out = await netsh(['wlan', 'show', 'networks', 'mode=bssid']);
+  const nets = [...new Set([...out.matchAll(/^SSID \d+ : (.*)$/gm)].map(m => m[1].trim()).filter(Boolean))];
+  let current = ''; try { const i = await wifiIface(); if (/^connected/i.test(i.state)) current = i.ssid; } catch {}
+  return { networks: nets, current };
+});
+ipcMain.handle('wifi:join', async (e, { ssid, password }) => {
+  ssid = String(ssid || '').slice(0, 32); password = String(password || '');
+  if (!ssid) throw new Error('Choose The Phone\'s Network');
+  if (password.length < 8) throw new Error('The Password Has At Least 8 Characters — Check The Phone');
+  const x = v => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+  const hex = Buffer.from(ssid, 'utf8').toString('hex').toUpperCase();
+  const xml = `<?xml version="1.0"?>
+<WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">
+  <name>${x(ssid)}</name>
+  <SSIDConfig><SSID><hex>${hex}</hex><name>${x(ssid)}</name></SSID></SSIDConfig>
+  <connectionType>ESS</connectionType><connectionMode>manual</connectionMode>
+  <MSM><security><authEncryption><authentication>WPA2PSK</authentication><encryption>AES</encryption><useOneX>false</useOneX></authEncryption>
+  <sharedKey><keyType>passPhrase</keyType><protected>false</protected><keyMaterial>${x(password)}</keyMaterial></sharedKey></security></MSM>
+</WLANProfile>`;
+  const f = path.join(os.tmpdir(), 'filejet-wlan-' + rid(6) + '.xml');
+  await fsp.writeFile(f, xml, 'utf8');
+  try { await netsh(['wlan', 'add', 'profile', 'filename=' + f, 'user=current']); }
+  finally { fsp.unlink(f).catch(() => {}); }
+  await netsh(['wlan', 'connect', 'name=' + ssid, 'ssid=' + ssid]);
+  for (let i = 0; i < 25; i++) {
+    await new Promise(r => setTimeout(r, 1000));
+    try { const s = await wifiIface(); if (/^connected/i.test(s.state) && s.ssid === ssid) { await new Promise(r => setTimeout(r, 1500)); return { ok: true, ips: localIPs() }; } } catch {}
+  }
+  throw new Error('Could Not Join ' + ssid + ' — Check The Password And That The Phone Hotspot Is On');
+});
+
 // ---------------- Screen Share + Remote Control ----------------
 ipcMain.handle('signal:send', (e, { to, msg }) => { server.signalTo(to, msg); return true; });
 const inputLog = process.env.FILEJET_INPUT_LOG; // test hook: on non-Windows, control commands are written here
