@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>FILEJET Admin</title>
+<link rel="icon" href="glyph.svg">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<div id="auth" class="auth" hidden>
+  <div class="auth-card">
+    <img src="wordmark.svg" alt="FILEJET" class="auth-wm">
+    <h1 id="authTitle">Admin Sign In</h1>
+    <p class="muted" id="authLead">Sign in to the FILEJET control center.</p>
+    <form id="authForm">
+      <label>Email<input id="aEmail" type="email" autocomplete="username" required></label>
+      <label>Password<input id="aPass" type="password" autocomplete="current-password" required></label>
+      <label id="aPass2Wrap" hidden>Confirm Password<input id="aPass2" type="password" autocomplete="new-password"></label>
+      <div class="err" id="authErr"></div>
+      <button class="btn primary wide" id="authBtn">Sign In</button>
+    </form>
+    <p class="tiny muted">Made by <b>NEXORA LLC</b></p>
+  </div>
+</div>
+
+<div id="app" class="shell" hidden>
+  <aside class="side">
+    <div class="side-brand"><img src="wordmark-white.svg" alt="FILEJET"><span>Admin</span></div>
+    <nav id="nav"></nav>
+    <div class="side-foot">
+      <div class="who" id="who"></div>
+      <button class="btn ghost-w sm" id="logout">Sign Out</button>
+    </div>
+  </aside>
+  <main class="main">
+    <header class="top">
+      <button class="menu" id="menuBtn" aria-label="Menu">☰</button>
+      <div><h1 id="pageTitle">Overview</h1><p class="muted" id="pageSub"></p></div>
+      <div class="top-r" id="topTools"></div>
+    </header>
+    <div id="view" class="view"></div>
+  </main>
+</div>
+<div id="drawer" class="drawer" hidden><div class="drawer-bg" data-close></div><div class="drawer-p"><button class="x" data-close>✕</button><div id="drawerBody"></div></div></div>
+<div id="toasts" class="toasts"></div>
+<script src="admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+name = "filejet-cloud"
+main = "src/index.js"
+compatibility_date = "2025-04-01"
+routes = [
+  { pattern = "filejet-admin.nexorallc.co", custom_domain = true }
+]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "filejet-cloud-db"
+
+[[durable_objects.bindings]]
+name = "RELAY"
+class_name = "Relay"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Relay"]
+
+[triggers]
+crons = ["17 3 * * *"]
+
+[observability]
+enabled = true
