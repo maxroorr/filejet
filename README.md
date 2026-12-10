@@ -40,6 +40,13 @@ Also included: **Offline Mode** with no internet · **Cloud Relay** when network
 
 <img src="docs/readme/steps.png" width="100%" alt="1. Install on your PC. 2. Scan the QR. 3. Send anything.">
 
+## What's New In 1.5.1
+
+| | |
+|---|---|
+| **Much Faster Phone To PC** | Android now sends through a native engine: the file is read once and 4 connections upload in parallel, so the speed is limited only by your Wi-Fi. |
+| **Keeps Going With The Screen Off** | Transfers run in the background with a progress notification, so locking the phone no longer stops them. |
+
 ## What's New In 1.5
 
 | | |

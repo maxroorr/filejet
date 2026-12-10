@@ -8,6 +8,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(ApkInstallerPlugin.class);
         registerPlugin(OfflineHotspotPlugin.class);
+        registerPlugin(NativeSendPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

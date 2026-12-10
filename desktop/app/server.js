@@ -209,18 +209,22 @@ class BeamServer extends EventEmitter {
       const offset = Number(u.searchParams.get('offset')) || 0;
       let pos = offset;
       await new Promise((res, rej) => {
-        let pending = Promise.resolve();
-        q.on('data', chunk => {
-          q.pause();
-          const at = pos; pos += chunk.length;
-          pending = pending.then(() => up.fd.write(chunk, 0, chunk.length, at)).then(() => {
-            up.received += chunk.length;
+        // gather ~2 MB before each disk write: far fewer syscalls than writing every 64 KB packet
+        let parts = [], size = 0, writing = false, ended = false, failed = false;
+        const flush = () => {
+          if (writing || !size) { if (!writing && ended && !failed) res(); return; }
+          const buf = parts.length === 1 ? parts[0] : Buffer.concat(parts, size);
+          const at = pos; pos += size; parts = []; size = 0; writing = true;
+          up.fd.write(buf, 0, buf.length, at).then(() => {
+            writing = false; up.received += buf.length;
             const now = Date.now();
             if (now - up.last > 120) { up.last = now; this.emit('transfer', this.upView(up, 'active')); }
-            q.resume();
-          }, rej);
-        });
-        q.on('end', () => pending.then(res, rej));
+            if (q.isPaused()) q.resume();
+            flush();
+          }, e => { failed = true; rej(e); });
+        };
+        q.on('data', chunk => { parts.push(chunk); size += chunk.length; if (size >= (2 << 20)) { if (writing) q.pause(); else flush(); } });
+        q.on('end', () => { ended = true; flush(); });
         q.on('error', rej);
         q.on('aborted', () => rej(new Error('Aborted')));
       });

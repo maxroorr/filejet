@@ -1023,6 +1023,36 @@ async function clientSend(files) {
   };
   await Promise.all(Array.from({ length: Math.min(2, q.length) }, async () => { while (q.length) await one(q.shift()); }));
 }
+// Android: phone → PC runs in a native foreground service — reads the file once, 4 parallel
+// connections, keeps going with the screen off (wake lock + Wi-Fi lock).
+const NS = {
+  P: null,
+  ok() { if (!isNative) return false; try { this.P = this.P || (Cap.registerPlugin ? Cap.registerPlugin('NativeSend') : Cap.Plugins.NativeSend); return !!this.P; } catch { return false; } },
+  init() {
+    if (!this.ok()) return;
+    this.P.addListener('progress', e => {
+      const t = T.get(e.id); if (!t) return;
+      if (e.state === 'done') { upsertT({ id: e.id, done: t.size, state: 'done' }); hist({ dir: 'out', name: t.name, size: t.size, peer: t.peer }); }
+      else if (e.state === 'active') upsertT({ id: e.id, done: Math.min(t.size, e.done) });
+      else upsertT({ id: e.id, state: e.state, error: e.error });
+    });
+  },
+  async pickAndSend(media) {
+    if (!C.conn) { toast('Not Connected', 'Scan your PC\'s QR code first.', 'err'); return; }
+    let r; try { r = await this.P.pick({ media }); } catch (e) { toast('Could Not Open Files', cleanErr(e), 'err'); return; }
+    const files = (r && r.files) || []; if (!files.length) return;
+    CL.feature('nativeSend');
+    sfx.whoosh(); hero && hero.pulse(); go('transfers');
+    const list = files.map(f => {
+      const id = 'n' + rid(8);
+      const t = upsertT({ id, dir: 'out', name: f.name, size: Math.max(0, f.size), done: 0, state: 'active', peer: C.conn.name });
+      t.onCancel = () => this.P.cancel({ id }).catch(() => {});
+      return { id, uri: f.uri, name: f.name, size: f.size };
+    });
+    try { await this.P.send({ base: base(), key: C.conn.key || '', dev: C.id, files: list }); }
+    catch (e) { list.forEach(f => upsertT({ id: f.id, state: 'failed', error: cleanErr(e) })); }
+  }
+};
 function hist(h) { const l = LS.get('hist', []); l.unshift({ ...h, time: Date.now() }); LS.set('hist', l.slice(0, 300)); }
 
 // --- QR scanner ---
@@ -1139,8 +1169,9 @@ function clientInit() {
   $('#cRecent').onclick = () => { if (C.recent) connectFromPair(C.recent); else toast('No Recent PC', 'Connect once and it will be remembered.'); };
   $('#cDisconnect').onclick = () => { clientDisconnect(); sfx.tap(); };
   $('#abStatus').onclick = () => go('home');
-  $('#cSendFiles').onclick = () => $('#fileIn').click();
-  $('#cSendMedia').onclick = () => $('#mediaIn').click();
+  $('#cSendFiles').onclick = () => NS.ok() ? NS.pickAndSend(false) : $('#fileIn').click();
+  $('#cSendMedia').onclick = () => NS.ok() ? NS.pickAndSend(true) : $('#mediaIn').click();
+  NS.init();
   for (const id of ['#fileIn', '#mediaIn']) $(id).onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) clientSend(f); };
   $('#cSendText').onclick = () => textSheet(t => clientText(t));
   $('#cScreen').onclick = () => requestScreen(false);
