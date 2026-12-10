@@ -432,7 +432,7 @@ app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(
 
 // ---------------- automatic updates (GitHub releases) ----------------
 let autoUpdater = null;
-try { ({ autoUpdater } = require('electron-updater')); } catch (e) { console.warn('updater unavailable', e.message); }
+if (!process.windowsStore) { try { ({ autoUpdater } = require('electron-updater')); } catch (e) { console.warn('updater unavailable', e.message); } }
 const isInstalledCopy = () => { try { return fs.existsSync(path.join(path.dirname(app.getPath('exe')), 'Uninstall FILEJET.exe')); } catch { return false; } };
 if (autoUpdater) {
   autoUpdater.autoDownload = false;
@@ -451,6 +451,7 @@ async function latestRelease() {
 ipcMain.handle('update:check', async (e, o = {}) => {
   const current = app.getVersion();
   if (!app.isPackaged) return { state: 'dev', current };
+  if (process.windowsStore) return { state: 'store', current };
   if (!autoUpdater || !isInstalledCopy()) {
     try { const v = await latestRelease(); return { state: 'portable', current, version: v }; } catch (err) { return { state: 'error', current, message: err.message }; }
   }
@@ -458,5 +459,5 @@ ipcMain.handle('update:check', async (e, o = {}) => {
   catch (err) { return { state: 'error', current, message: err.message }; }
 });
 ipcMain.handle('update:download', async () => { if (autoUpdater) await autoUpdater.downloadUpdate(); return true; });
-ipcMain.handle('update:install', () => { if (!autoUpdater) return false; app.isQuitting = true; setImmediate(() => autoUpdater.quitAndInstall(true, true)); return true; });
+ipcMain.handle('update:install', () => { if (!autoUpdater || process.windowsStore) return false; app.isQuitting = true; setImmediate(() => autoUpdater.quitAndInstall(true, true)); return true; });
 

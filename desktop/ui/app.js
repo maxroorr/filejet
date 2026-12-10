@@ -527,6 +527,7 @@ const UPD = {
         const r = await beam.invoke('update:check', { download: this.auto });
         this.cur = r.current;
         if (r.state === 'dev') this.ui('FILEJET ' + r.current, 'Development build — updates are off.', 'Check Now', 'check');
+        else if (r.state === 'store') this.ui('FILEJET ' + r.current, 'Updates Are Delivered By The Microsoft Store.', 'Check Now', 'check');
         else if (r.state === 'portable') {
           if (r.version && this.newer(r.version, r.current)) { this.ui('FILEJET ' + r.version + ' Is Available', 'This portable copy updates by download.', 'Download', 'site'); if (manual || !this.notified) { this.notified = true; toast('Update Available', 'FILEJET ' + r.version + ' is out. Get it from the website.', 'info', 'download'); } }
           else this.ui('FILEJET Is Up To Date', 'Version ' + r.current, 'Check Now', 'check');
